@@ -106,6 +106,8 @@ pp-rs = { path = "third_party/pp-rs" }
 libmimalloc-sys = { path = "third_party/libmimalloc-sys" }
 # Starling/ShulkDS patched winit 0.30.13 exposing Android INPUT_HOOK for hardware gamepads & mouse.
 winit = { path = "third_party/winit" }
+# filetime 0.2.30 uses fs::set_times (unstable) on nightly >= 1.99; 0.2.29 uses the stabilised API.
+filetime = { path = "third_party/filetime" }
 
 # Line tables keep file:line in backtraces; full debug info made every
 # example and test binary hundreds of megabytes and slow to link.
