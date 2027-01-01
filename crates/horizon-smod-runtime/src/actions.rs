@@ -32,6 +32,22 @@ pub struct SmodContext {
     pub world_time: i64,
     pub day_time: i64,
     pub tick_count: u64,
+    /// What the player's crosshair is on (`shulk.player.target()`): `"block"` or `"entity"`.
+    pub target_kind: Option<String>,
+    /// The target's registry id (`minecraft:stone`, `minecraft:zombie`, ...).
+    pub target_id: Option<String>,
+    /// The target's translated display name (block name / entity name).
+    pub target_name: Option<String>,
+    /// The targeted block's position, when the target is a block.
+    pub target_pos: Option<[i32; 3]>,
+    /// Distance from the player's eyes to the target in blocks.
+    pub target_distance: Option<f32>,
+    /// A targeted entity's current health, when it is a living mob.
+    pub target_health: Option<f32>,
+    /// A targeted entity's maximum health, when it is a living mob.
+    pub target_max_health: Option<f32>,
+    /// The targeted block state's properties (`facing`, `lit`, `age`, ...).
+    pub target_properties: Vec<(String, String)>,
 }
 
 /// Optional read-only block lookup callback supplied while dispatching an event.

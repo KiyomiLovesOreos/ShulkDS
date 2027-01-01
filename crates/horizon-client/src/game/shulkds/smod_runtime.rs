@@ -402,7 +402,108 @@ pub(in crate::game) fn close_active_screen() {
     h.ui_gen.fetch_add(1, Ordering::Relaxed);
 }
 
+/// What the crosshair is on, flattened for `SmodContext`'s target fields.
+#[derive(Default)]
+struct SmodTargetInfo {
+    kind: Option<String>,
+    id: Option<String>,
+    name: Option<String>,
+    pos: Option<[i32; 3]>,
+    distance: Option<f32>,
+    health: Option<f32>,
+    max_health: Option<f32>,
+    properties: Vec<(String, String)>,
+}
+
+/// A block or entity's translated name (`block.minecraft.stone`, `entity.minecraft.zombie`),
+/// falling back to the registry path with underscores spaced.
+fn smod_display_name(category: &str, id: &str) -> String {
+    let (ns, path) = id.split_once(':').unwrap_or(("minecraft", id));
+    let key = format!("{category}.{ns}.{path}");
+    let fallback = path.replace('_', " ");
+    let name = horizon_client::lang::get_or(&key, &fallback);
+    if name == key { fallback } else { name }
+}
+
 impl Game<'_> {
+    /// The crosshair target (block or entity) for `shulk.player.target()`: only the window's
+    /// game has a crosshair; a server-side or title-screen context reports none.
+    fn smod_target_info(&self) -> SmodTargetInfo {
+        if !self.native_window() || self.title.is_some() {
+            return SmodTargetInfo::default();
+        }
+        let Some((eye, _)) = self.aim() else {
+            return SmodTargetInfo::default();
+        };
+        let distance_to = |p: [f64; 3]| -> f32 {
+            ((p[0] - eye[0]).powi(2) + (p[1] - eye[1]).powi(2) + (p[2] - eye[2]).powi(2)).sqrt()
+                as f32
+        };
+        let Some(target) = self.crosshair_target() else {
+            return SmodTargetInfo::default();
+        };
+        match target {
+            mod_api::CrosshairTarget::Block { pos, hit, .. } => {
+                let p = [pos.x, pos.y, pos.z];
+                let state = self.world.block(p[0], p[1], p[2]);
+                let id = self.res.facts().get(state).name.to_string();
+                let properties = self
+                    .pack
+                    .assets
+                    .registry
+                    .state(state)
+                    .map(|s| {
+                        s.properties
+                            .iter()
+                            .map(|(k, v)| (k.clone(), v.clone()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                SmodTargetInfo {
+                    kind: Some("block".to_owned()),
+                    name: Some(smod_display_name("block", &id)),
+                    id: Some(id),
+                    pos: Some(p),
+                    distance: Some(distance_to(hit.point)),
+                    properties,
+                    ..Default::default()
+                }
+            }
+            mod_api::CrosshairTarget::Entity { entity, point } => {
+                let distance = Some(distance_to(point));
+                if let Some(mob) = self
+                    .mobs
+                    .iter()
+                    .find(|m| m.id == entity.id() && !m.removed)
+                {
+                    let id = mob.kind.id.to_string();
+                    return SmodTargetInfo {
+                        kind: Some("entity".to_owned()),
+                        name: Some(smod_display_name("entity", &id)),
+                        id: Some(id),
+                        distance,
+                        health: Some(mob.health),
+                        max_health: Some(mob.kind.max_health),
+                        ..Default::default()
+                    };
+                }
+                let host: &dyn mod_api::Host = self;
+                let id = self
+                    .entity_kind(entity)
+                    .map(|kind| kind.id(host))
+                    .filter(|id| !id.is_empty());
+                SmodTargetInfo {
+                    kind: Some("entity".to_owned()),
+                    name: id.as_deref().map(|id| smod_display_name("entity", id)),
+                    id,
+                    distance,
+                    ..Default::default()
+                }
+            }
+            _ => SmodTargetInfo::default(),
+        }
+    }
+
     fn smod_context(&self) -> SmodContext {
         let (pos, health, max_health, food) = match self.player.as_ref() {
             Some(p) => (
@@ -468,6 +569,7 @@ impl Game<'_> {
                 .or_else(|| h.hub.guests.iter().find(|g| g.placed && g.loaded))
                 .map(|g| g.input)
         });
+        let target = self.smod_target_info();
         SmodContext {
             player_pos: pos,
             player_yaw: self.yaw,
@@ -506,6 +608,14 @@ impl Game<'_> {
             world_time: self.world.game_time,
             day_time: self.world.day_time,
             tick_count: self.world.game_time.max(0) as u64,
+            target_kind: target.kind,
+            target_id: target.id,
+            target_name: target.name,
+            target_pos: target.pos,
+            target_distance: target.distance,
+            target_health: target.health,
+            target_max_health: target.max_health,
+            target_properties: target.properties,
         }
     }
 

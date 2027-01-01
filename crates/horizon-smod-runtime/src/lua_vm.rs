@@ -573,6 +573,51 @@ fn install_shulk_api(
         let b = Arc::clone(bridge);
         player
             .set(
+                "target",
+                lua.create_function(move |lua, ()| {
+                    let ctx = b.lock().unwrap_or_else(PoisonError::into_inner).ctx.clone();
+                    let Some(kind) = ctx.target_kind else {
+                        return Ok(mlua::Value::Nil);
+                    };
+                    let t = lua.create_table()?;
+                    t.set("type", kind)?;
+                    if let Some(id) = ctx.target_id {
+                        t.set("id", id)?;
+                    }
+                    if let Some(name) = ctx.target_name {
+                        t.set("name", name)?;
+                    }
+                    if let Some([x, y, z]) = ctx.target_pos {
+                        t.set("x", x)?;
+                        t.set("y", y)?;
+                        t.set("z", z)?;
+                    }
+                    if let Some(d) = ctx.target_distance {
+                        t.set("distance", f64::from(d))?;
+                    }
+                    if let Some(h) = ctx.target_health {
+                        t.set("health", f64::from(h))?;
+                    }
+                    if let Some(m) = ctx.target_max_health {
+                        t.set("max_health", f64::from(m))?;
+                    }
+                    if !ctx.target_properties.is_empty() {
+                        let props = lua.create_table()?;
+                        for (key, value) in ctx.target_properties {
+                            props.set(key, value)?;
+                        }
+                        t.set("properties", props)?;
+                    }
+                    Ok(mlua::Value::Table(t))
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
                 "is_creative",
                 lua.create_function(move |_, ()| Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.creative))
                     .map_err(|e| e.to_string())?,
