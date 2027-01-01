@@ -2403,6 +2403,11 @@ impl Game<'_> {
                 lines = converted;
             }
         }
+        if shown {
+            for (text, color) in self.appleskin_tooltip_lines(stack, item_info) {
+                lines.push((horizon_client::text::Text::literal(text), color));
+            }
+        }
         lines
     }
     /// An open stonecutter that listed before the server's table was

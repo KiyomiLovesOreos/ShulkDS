@@ -121,6 +121,20 @@ pub(in crate::game) fn ui_snapshot() -> UiRegistry {
 
 /// The `.smod` config pages (from `shulk.ui.set_config`) in the shape the ShulkDS options
 /// UI builds config page rows from.
+fn flatten_config_widgets(
+    widgets: Vec<horizon_smod_runtime::UiWidget>,
+    out: &mut Vec<horizon_smod_runtime::UiWidget>,
+) {
+    use horizon_smod_runtime::UiWidget;
+    for widget in widgets {
+        match widget {
+            UiWidget::Row { widgets } => flatten_config_widgets(widgets, out),
+            UiWidget::Spacer { .. } => {}
+            other => out.push(other),
+        }
+    }
+}
+
 pub(in crate::game) fn smod_config_pages() -> std::collections::BTreeMap<
     String,
     horizon_client_render::options_ui::SmodConfigPage,
@@ -131,8 +145,9 @@ pub(in crate::game) fn smod_config_pages() -> std::collections::BTreeMap<
     snap.config_pages
         .into_iter()
         .map(|(mod_id, def)| {
-            let widgets = def
-                .widgets
+            let mut flat = Vec::new();
+            flatten_config_widgets(def.widgets, &mut flat);
+            let widgets = flat
                 .into_iter()
                 .filter_map(|w| match w {
                     UiWidget::Label { text, .. } => Some(SmodConfigWidget::Label(text)),
@@ -235,6 +250,7 @@ pub(in crate::game) fn load_for_world(
         crate::game::first_person_model::set_settings(Default::default());
         crate::barrel_roll::set_settings(Default::default());
         crate::contrails::set_settings(Default::default());
+        crate::game::appleskin::set_settings(Default::default());
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
@@ -246,6 +262,7 @@ pub(in crate::game) fn load_for_world(
     crate::game::first_person_model::set_settings(Default::default());
     crate::barrel_roll::set_settings(Default::default());
     crate::contrails::set_settings(Default::default());
+    crate::game::appleskin::set_settings(Default::default());
     let data_dir = world_storage_dir(game_dir, world_folder);
     let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
@@ -939,6 +956,7 @@ impl Game<'_> {
                         | SmodAction::SetFirstPersonBody(..)
                         | SmodAction::SetBarrelRoll(..)
                         | SmodAction::SetContrails(..)
+                        | SmodAction::SetAppleSkin(..)
                 )
             })
             .collect();
@@ -1162,6 +1180,20 @@ impl Game<'_> {
                         opacity: options.opacity,
                         glow: options.glow,
                         rainbow: options.rainbow,
+                        color: options.color,
+                    });
+                }
+                SmodAction::SetAppleSkin(options) => {
+                    crate::game::appleskin::set_settings(crate::game::appleskin::Settings {
+                        enabled: options.enabled,
+                        saturation: options.saturation,
+                        tooltip: options.tooltip,
+                        held_food: options.held_food,
+                        offhand: options.offhand,
+                        exhaustion: options.exhaustion,
+                        health: options.health,
+                        animations: options.animations,
+                        flash_alpha: options.flash_alpha,
                         color: options.color,
                     });
                 }

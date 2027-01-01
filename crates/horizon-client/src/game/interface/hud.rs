@@ -575,6 +575,7 @@ impl Game<'_> {
             let kind = (!self.creative && !spectator)
                 .then(|| self.player_heart_kind())
                 .flatten();
+            let appleskin_held = self.appleskin_held_food();
             if !paused_hide_bars
                 && let Some(kind) = kind
                 && let Some(p) = &mut self.player
@@ -604,6 +605,16 @@ impl Game<'_> {
                     max_air: 300,
                     under_water,
                     vehicle_hearts,
+                };
+                let exhaustion = p.health.food.exhaustion;
+                let health_rules = self.world.health_rules;
+                let appleskin_flags = crate::game::appleskin::HealthFlags {
+                    poison: effects.get("poison").is_some(),
+                    wither: effects.get("wither").is_some(),
+                    regeneration: effects.get("regeneration").is_some(),
+                    peaceful: health_rules.difficulty
+                        == horizon_world::food::Difficulty::Peaceful,
+                    natural_regeneration: health_rules.natural_regeneration,
                 };
                 let at = [p.position.x, p.position.y, p.position.z];
                 let (top_x, _, top_w, _) = self.shulkds_top_gui_rect(batch.scale);
@@ -641,15 +652,39 @@ impl Game<'_> {
                     }
                 };
                 self.keep_status_rows(health_draws, wi, top_hi);
+                let (appleskin_under, appleskin_over) = crate::game::appleskin::hud_draws(
+                    &inputs,
+                    health_draws,
+                    exhaustion,
+                    appleskin_held,
+                    appleskin_flags,
+                );
                 // The rows draw in one pass here, so a mod's `player_health`
                 // layer stands for the armor, food and air rows too.
                 self.gui_layer("minecraft:player_health", batch, |g, batch| {
+                    let atlas = &g.gui.atlas;
+                    if !appleskin_under.is_empty() {
+                        hud_layout::paint_with_scratch(
+                            batch,
+                            atlas,
+                            &appleskin_under,
+                            &mut glyph_scratch,
+                        );
+                    }
                     hud_layout::paint_with_scratch(
                         batch,
-                        &g.gui.atlas,
+                        atlas,
                         health_draws,
                         &mut glyph_scratch,
                     );
+                    if !appleskin_over.is_empty() {
+                        hud_layout::paint_with_scratch(
+                            batch,
+                            atlas,
+                            &appleskin_over,
+                            &mut glyph_scratch,
+                        );
+                    }
                 });
                 // Hud.playAirBubblePoppedSound: Player.playSound (PLAYERS), heard
                 // by this client only.

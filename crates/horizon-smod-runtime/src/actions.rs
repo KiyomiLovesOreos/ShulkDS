@@ -203,6 +203,41 @@ pub enum SmodAction {
     SetBarrelRoll(BarrelRollOptions),
     /// Elytra Contrails: ribbon trails from elytra wingtips and (cross-mod) paraglider tips.
     SetContrails(ContrailOptions),
+    /// AppleSkin: saturation/exhaustion HUD overlay, held-food preview and food tooltips.
+    SetAppleSkin(AppleSkinOptions),
+}
+
+/// Options for `shulk.render.set_appleskin`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct AppleSkinOptions {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub saturation: bool,
+    #[serde(default = "default_true")]
+    pub tooltip: bool,
+    #[serde(default = "default_true")]
+    pub held_food: bool,
+    #[serde(default = "default_true")]
+    pub offhand: bool,
+    #[serde(default = "default_true")]
+    pub exhaustion: bool,
+    #[serde(default = "default_true")]
+    pub health: bool,
+    #[serde(default = "default_true")]
+    pub animations: bool,
+    #[serde(default = "default_flash_alpha")]
+    pub flash_alpha: f32,
+    #[serde(default = "default_appleskin_color")]
+    pub color: [f32; 3],
+}
+
+fn default_flash_alpha() -> f32 {
+    0.65
+}
+
+fn default_appleskin_color() -> [f32; 3] {
+    [1.0, 0.85, 0.0]
 }
 
 /// Options for `shulk.render.set_barrel_roll`.
