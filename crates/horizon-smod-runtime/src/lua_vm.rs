@@ -9,7 +9,8 @@
 use crate::{
     actions::{
         AppleSkinOptions, BarrelRollOptions, BlockPropertyReader, BlockReader, ContrailOptions,
-        FirstPersonBodyOptions, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent,
+        DetailArmorBarOptions, FirstPersonBodyOptions, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext,
+        SmodEvent,
     },
     storage::ModStorage,
     ui::{
@@ -1266,6 +1267,22 @@ fn install_shulk_api(
                     b.lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .push_action(SmodAction::SetAppleSkin(options));
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        render
+            .set(
+                "set_detail_armor_bar",
+                lua.create_function(move |lua, val: LuaValue| {
+                    let options: DetailArmorBarOptions = lua.from_value(val)?;
+                    b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_action(SmodAction::SetDetailArmorBar(options));
                     Ok(())
                 })
                 .map_err(|e| e.to_string())?,

@@ -576,6 +576,7 @@ impl Game<'_> {
                 .then(|| self.player_heart_kind())
                 .flatten();
             let appleskin_held = self.appleskin_held_food();
+            let detail_armor = self.detail_armor_data();
             if !paused_hide_bars
                 && let Some(kind) = kind
                 && let Some(p) = &mut self.player
@@ -659,6 +660,12 @@ impl Game<'_> {
                     appleskin_held,
                     appleskin_flags,
                 );
+                let detail_armor_draws = crate::game::detailarmorbar::hud_draws(
+                    &inputs,
+                    health_draws,
+                    &detail_armor,
+                    i64::from(inputs.tick),
+                );
                 // The rows draw in one pass here, so a mod's `player_health`
                 // layer stands for the armor, food and air rows too.
                 self.gui_layer("minecraft:player_health", batch, |g, batch| {
@@ -677,6 +684,14 @@ impl Game<'_> {
                         health_draws,
                         &mut glyph_scratch,
                     );
+                    if !detail_armor_draws.is_empty() {
+                        hud_layout::paint_with_scratch(
+                            batch,
+                            atlas,
+                            &detail_armor_draws,
+                            &mut glyph_scratch,
+                        );
+                    }
                     if !appleskin_over.is_empty() {
                         hud_layout::paint_with_scratch(
                             batch,

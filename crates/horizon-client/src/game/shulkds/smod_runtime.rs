@@ -251,6 +251,7 @@ pub(in crate::game) fn load_for_world(
         crate::barrel_roll::set_settings(Default::default());
         crate::contrails::set_settings(Default::default());
         crate::game::appleskin::set_settings(Default::default());
+        crate::game::detailarmorbar::set_settings(Default::default());
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
@@ -263,6 +264,7 @@ pub(in crate::game) fn load_for_world(
     crate::barrel_roll::set_settings(Default::default());
     crate::contrails::set_settings(Default::default());
     crate::game::appleskin::set_settings(Default::default());
+    crate::game::detailarmorbar::set_settings(Default::default());
     let data_dir = world_storage_dir(game_dir, world_folder);
     let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
@@ -957,6 +959,7 @@ impl Game<'_> {
                         | SmodAction::SetBarrelRoll(..)
                         | SmodAction::SetContrails(..)
                         | SmodAction::SetAppleSkin(..)
+                        | SmodAction::SetDetailArmorBar(..)
                 )
             })
             .collect();
@@ -1196,6 +1199,22 @@ impl Game<'_> {
                         flash_alpha: options.flash_alpha,
                         color: options.color,
                     });
+                }
+                SmodAction::SetDetailArmorBar(options) => {
+                    crate::game::detailarmorbar::set_settings(
+                        crate::game::detailarmorbar::Settings {
+                            enabled: options.enabled,
+                            armor_types: options.armor_types,
+                            protection: options.protection,
+                            thorns: options.thorns,
+                            mending: options.mending,
+                            empty_bar: options.empty_bar,
+                            hide_without_armor: options.hide_without_armor,
+                            overflow: options.overflow,
+                            durability_alerts: options.durability_alerts,
+                            effect: options.effect,
+                        },
+                    );
                 }
                 SmodAction::PlaySound {
                     sound,

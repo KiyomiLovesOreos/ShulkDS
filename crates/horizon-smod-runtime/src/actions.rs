@@ -205,6 +205,38 @@ pub enum SmodAction {
     SetContrails(ContrailOptions),
     /// AppleSkin: saturation/exhaustion HUD overlay, held-food preview and food tooltips.
     SetAppleSkin(AppleSkinOptions),
+    /// Detail Armor Bar Reconstructed: material-coloured armor bar with enchant overlays.
+    SetDetailArmorBar(DetailArmorBarOptions),
+}
+
+/// Options for `shulk.render.set_detail_armor_bar`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DetailArmorBarOptions {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub armor_types: bool,
+    #[serde(default = "default_true")]
+    pub protection: bool,
+    #[serde(default = "default_true")]
+    pub thorns: bool,
+    #[serde(default = "default_true")]
+    pub mending: bool,
+    #[serde(default = "default_true")]
+    pub empty_bar: bool,
+    #[serde(default = "default_true")]
+    pub hide_without_armor: bool,
+    #[serde(default = "default_true")]
+    pub overflow: bool,
+    #[serde(default = "default_true")]
+    pub durability_alerts: bool,
+    /// 0 none, 1 aura, 2 outline, 3 static.
+    #[serde(default = "default_dabr_effect")]
+    pub effect: u8,
+}
+
+fn default_dabr_effect() -> u8 {
+    1
 }
 
 /// Options for `shulk.render.set_appleskin`.
