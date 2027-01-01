@@ -369,10 +369,15 @@ impl Game<'_> {
         self.mods.startup_packages = None;
         // Only content-only packages are selectable on reload. Keep code packages' validated
         // startup manifests: changing their content must not install code or registries live.
-        let content = horizon_mod_package::selection::content_packages(
+        // Keep the world's per-world `.smod`s (e.g. Paragliders) in the selection: a reload
+        // triggered by toggling a client mod must not drop their assets from the pack root.
+        let world_smods = crate::game::world_smods::running();
+        let content = horizon_mod_package::selection::content_packages_with_snapshot_and_smods(
             &Self::game_dir(),
             &enabled,
+            &world_smods,
             &self.mods.dev,
+            self.mods.startup_packages.as_deref(),
         )
         .filter(|p| {
             p.package.manifest.wasm.is_none()
