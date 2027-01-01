@@ -6,7 +6,7 @@
 //! to ShulkDS Dark Mode.
 
 use super::{Game, Screen, smod_runtime, smod_runtime::OwnedSmodEvent};
-use horizon_client::{hud::HudBatch, ui::nine_slice};
+use horizon_client::{hud::HudBatch, items::ItemStack, ui::nine_slice};
 use horizon_client_input::gamepad::Button;
 use horizon_smod_runtime::{
     BottomTabDef, HudAnchor, HudOverlayDef, HudWidget, ModScreenDef, UiWidget,
@@ -358,7 +358,10 @@ impl Game<'_> {
                     cy += bh;
                 }
                 HudWidget::ItemIcon { item, count, label } => {
-                    self.draw_smod_item_icon(batch, item, cx, cy, 16.0);
+                    // The real GUI item model (3D for blocks), the same renderer the
+                    // inventory slots use, so a block tooltip shows the block's model.
+                    let stack = ItemStack::new(item, u32::from((*count).max(1)));
+                    self.draw_item_model(batch, &stack, cx, cy);
                     if let Some(lbl) = label {
                         batch.text(
                             &self.gui.atlas,
@@ -556,7 +559,8 @@ impl Game<'_> {
                 batch.fill(&self.gui.atlas, x, y, slot_sz, slot_sz, pal.slot_bg);
                 self.draw_smod_outline(batch, x, y, slot_sz, slot_sz, pal.btn_border);
                 if !item.is_empty() {
-                    self.draw_smod_item_icon(batch, item, x + 2.0, y + 2.0, slot_sz - 4.0);
+                    let stack = ItemStack::new(item, u32::from((*count).max(1)));
+                    self.draw_item_model(batch, &stack, x + 2.0, y + 2.0);
                     if *count > 1 {
                         let cstr = count.to_string();
                         let cw = HudBatch::text_width(&self.gui.atlas, &cstr);
