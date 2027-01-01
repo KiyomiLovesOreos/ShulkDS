@@ -19,27 +19,38 @@ impl Game<'_> {
     /// A listening `item_can_glide` hears every slot, since a part may let a
     /// stack glide that vanilla refuses.
     pub(super) fn glider_worn(&mut self) -> bool {
+        let elytra = self.elytra_worn();
         if !mod_api::__private::has_part_hook(mod_api::HookId::ItemCanGlide) {
             return super::glide_wear::gliding_slots(
                 self.res.items(),
                 &self.armor,
                 self.inventory[self.selected].as_ref(),
                 self.offhand.as_ref(),
+                elytra,
             )
             .next()
             .is_some();
         }
-        (0..6).any(|slot| self.gliding_in_slot(slot))
+        (0..7).any(|slot| self.gliding_in_slot(slot))
+    }
+
+    /// The stack worn in the Elytra Slot mod's slot, while the mod is on.
+    fn elytra_worn(&self) -> Option<&ItemStack> {
+        self.elytra_slot
+            .as_ref()
+            .filter(|_| crate::elytra_slot::enabled())
     }
 
     /// The stack in slot `i` of `gliding_slots`' order and that slot's
-    /// `EquipmentSlot` name: head, chest, legs, feet, main hand, off hand.
+    /// `EquipmentSlot` name: head, chest, legs, feet, main hand, off hand,
+    /// elytra slot.
     fn slot_stack(&self, i: usize) -> Option<(&ItemStack, &'static str)> {
         match i {
             4 => self.inventory[self.selected]
                 .as_ref()
                 .map(|stack| (stack, "mainhand")),
             5 => self.offhand.as_ref().map(|stack| (stack, "offhand")),
+            6 => self.elytra_worn().map(|stack| (stack, "chest")),
             i => self.armor[i]
                 .as_ref()
                 .map(|stack| (stack, ["head", "chest", "legs", "feet"][i])),
@@ -67,13 +78,14 @@ impl Game<'_> {
         // Every 20th glide tick only, so collecting the candidates here is fine.
         let mut pieces: Vec<usize> =
             if mod_api::__private::has_part_hook(mod_api::HookId::ItemCanGlide) {
-                (0..6).filter(|&slot| self.gliding_in_slot(slot)).collect()
+                (0..7).filter(|&slot| self.gliding_in_slot(slot)).collect()
             } else {
                 super::glide_wear::gliding_slots(
                     self.res.items(),
                     &self.armor,
                     self.inventory[self.selected].as_ref(),
                     self.offhand.as_ref(),
+                    self.elytra_worn(),
                 )
                 .collect()
             };
@@ -83,7 +95,7 @@ impl Game<'_> {
         // `Util.getRandom(slotsWithGliders, this.random)` over `EquipmentSlot.VALUES` order:
         // mainhand, offhand, feet, legs, chest, head; the entity's own random, which never
         // touches the level's stream.
-        pieces.sort_unstable_by_key(|&slot| [5, 4, 3, 2, 0, 1][slot]);
+        pieces.sort_unstable_by_key(|&slot| [5, 4, 3, 2, 0, 1, 6][slot]);
         let pick = random_source::entity().next_int_bound(pieces.len() as i32);
         let slot = pieces[pick.unwrap_or(0) as usize];
         let Some(stack) = self.slot_stack(slot).map(|(stack, _)| stack.clone()) else {
@@ -124,6 +136,7 @@ impl Game<'_> {
             let target = match slot {
                 4 => &mut self.inventory[self.selected],
                 5 => &mut self.offhand,
+                6 => &mut self.elytra_slot,
                 i => &mut self.armor[i],
             };
             if target.as_ref() != Some(&stack) {
@@ -146,7 +159,8 @@ impl Game<'_> {
                 2 => WorldSlot::Legs,
                 3 => WorldSlot::Feet,
                 4 => WorldSlot::MainHand,
-                _ => WorldSlot::OffHand,
+                5 => WorldSlot::OffHand,
+                _ => WorldSlot::Chest,
             };
             self.award_stat("broken", &broken_stack.item, 1);
             self.player_equipment_broke(world_slot, &broken_stack);

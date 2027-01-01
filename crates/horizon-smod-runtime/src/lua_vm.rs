@@ -1213,6 +1213,21 @@ fn install_shulk_api(
         let b = Arc::clone(bridge);
         render
             .set(
+                "set_elytra_slot",
+                lua.create_function(move |_, enabled: bool| {
+                    b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_action(SmodAction::SetElytraSlot { enabled });
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        render
+            .set(
                 "set_first_person_body",
                 lua.create_function(move |lua, val: LuaValue| {
                     let options: FirstPersonBodyOptions = lua.from_value(val)?;

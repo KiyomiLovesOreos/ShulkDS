@@ -465,6 +465,7 @@ pub fn apply(guest: &mut Guest, level: &Level, prototypes: &crate::item_data::It
             102 => guest.armor[1] = Some(stack),
             103 => guest.armor[0] = Some(stack),
             150 => guest.offhand = Some(stack),
+            153 => guest.elytra_slot = Some(stack),
             _ => {
                 if let Some(slot) = crate::save::equipment_slot(*slot) {
                     guest.equipment.set(slot, Some(stack));
@@ -1013,6 +1014,7 @@ pub fn store(guest: &Guest, level: &mut Level, vehicle: Option<Tag>) {
     put(101, &guest.armor[2]);
     put(100, &guest.armor[3]);
     put(150, &guest.offhand);
+    put(153, &guest.elytra_slot);
     for slot in [
         horizon_items::equipment::BODY,
         horizon_items::equipment::SADDLE,

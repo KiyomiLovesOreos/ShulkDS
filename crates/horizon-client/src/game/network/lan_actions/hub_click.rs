@@ -181,7 +181,7 @@ impl Game<'_> {
             if external {
                 own_slots.is_some_and(|own| external_is_personal(own, equipment, slot))
             } else {
-                (5..46).contains(&slot)
+                (5..47).contains(&slot)
             }
         });
         let owned_stack =
@@ -256,7 +256,7 @@ impl Game<'_> {
             !external
                 && held_slot
                 && owned_stack.is_some_and(|held| {
-                    (0..46)
+                    (0..47)
                         .filter(|other| Some(*other) != slot)
                         .filter_map(|other| guest.menu_slot_ref(other))
                         .any(|other| {
@@ -361,7 +361,7 @@ impl Game<'_> {
                                     .is_some_and(held_match)
                             })
                     } else {
-                        (0..46)
+                        (0..47)
                             .filter_map(|slot| guest.menu_slot_ref(slot))
                             .any(held_match)
                     }

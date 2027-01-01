@@ -3743,7 +3743,16 @@ impl Game<'_> {
         let Some((index, slot)) = hand_equip_slot(stack, self.items(), tags, builtin) else {
             return EquipUse::Pass;
         };
-        let current = self.armor[index].clone();
+        // Elytra Slot: a glider right-clicked goes into the mod's slot instead of the chest
+        // slot, so a chestplate stays worn.
+        let to_elytra = slot == "chest"
+            && crate::elytra_slot::enabled()
+            && crate::elytra_slot::is_glider(self.items(), stack);
+        let current = if to_elytra {
+            self.elytra_slot.clone()
+        } else {
+            self.armor[index].clone()
+        };
         // PREVENT_ARMOR_CHANGE (Curse of Binding) outside creative, or the same item.
         if current.as_ref().is_some_and(|c| {
             (world_stations!(self).enchantments.prevents_armor_change(c) && !self.creative)
@@ -3756,7 +3765,11 @@ impl Game<'_> {
             self.award_stat("used", &stack.item, 1);
         }
         let swap = swap_with_equipment_slot(stack, current, self.creative);
-        self.armor[index] = Some(swap.worn.clone());
+        if to_elytra {
+            self.elytra_slot = Some(swap.worn.clone());
+        } else {
+            self.armor[index] = Some(swap.worn.clone());
+        }
         // Player.setItemSlot: onEquipItem plays the equip sound.
         self.player_equipped(slot, Some(&swap.worn));
         *self.held_mut() = swap.hand;

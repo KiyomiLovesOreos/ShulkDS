@@ -587,8 +587,13 @@ impl View<'_> {
     pub fn len(&self) -> usize {
         match &self.container {
             Some(c) => c.len() + 36,
+            None if self.elytra_open() => 47,
             None => 46,
         }
+    }
+    /// Elytra Slot: the inventory menu carries the extra glider slot (46) while the mod is on.
+    fn elytra_open(&self) -> bool {
+        self.container.is_none() && crate::elytra_slot::enabled()
     }
     pub fn is_empty(&self) -> bool {
         false
@@ -666,13 +671,17 @@ impl View<'_> {
             let player = "minecraft:player";
             return equippable_in_slot(rules.items(), tags, stack, ARMOR_SLOTS[i - 5], player);
         }
+        if i == 46 {
+            // Elytra Slot: glider items only.
+            return self.elytra_open() && crate::elytra_slot::is_glider(rules.items(), stack);
+        }
         !(self.shulker
             && self.container.as_ref().is_some_and(|c| i < c.len())
             && !crate::menu::fits_inside_container_items(self.loop_context, rules.items(), stack))
     }
     fn slot_rules(&self, i: usize, stack: &ItemStack, rules: &dyn Rules) -> (bool, u32) {
         let own = self.vanilla_may_place(i, stack, rules);
-        let max = if self.container.is_none() && (5..=8).contains(&i) {
+        let max = if self.container.is_none() && ((5..=8).contains(&i) || i == 46) {
             1
         } else {
             u32::MAX
@@ -718,7 +727,7 @@ impl View<'_> {
     }
     fn may_pickup_item(&self, i: usize, stack: Option<&ItemStack>, rules: &dyn Rules) -> bool {
         if self.container.is_none()
-            && (5..=8).contains(&i)
+            && ((5..=8).contains(&i) || i == 46)
             && !self.guest.creative()
             && stack.is_some_and(|s| rules.enchantments().prevents_armor_change(s))
         {
@@ -970,7 +979,9 @@ fn quick_move(view: &mut View, i: usize, rules: &dyn Rules) {
         } else {
             move_to(view, stack, 0..n, false, rules)
         }
-    } else if (5..=8).contains(&i) || i < 5 {
+    } else if (5..=8).contains(&i) || i < 5 || i == 46 {
+        // Armour slots, the crafting grid, the result slot and (Elytra Slot) the extra
+        // glider slot all give to the inventory.
         move_to(view, stack, 9..45, false, rules)
     } else {
         // Wear it, otherwise the stack fills the inventory: from the main
@@ -1017,6 +1028,14 @@ fn quick_move(view: &mut View, i: usize, rules: &dyn Rules) {
                 count: rest,
                 ..stack.clone()
             })
+        } else if view.elytra_open()
+            && worn == Some("chest")
+            && view.get(46).is_none()
+            && crate::elytra_slot::is_glider(rules.items(), &stack)
+        {
+            // Elytra Slot: the chest slot is taken (a chestplate), so a glider goes to the
+            // empty elytra slot instead.
+            move_to(view, stack, 46..47, false, rules)
         } else if hotbar.contains(&i) {
             move_to(view, stack, main, false, rules)
         } else if main.contains(&i) {
@@ -1298,6 +1317,7 @@ fn dispatch_hosted_stacked_on_other(
                 9..=35 => i,
                 36..=44 => i - 36,
                 45 => 40,
+                46 => 41,
                 _ => i,
             },
         ),

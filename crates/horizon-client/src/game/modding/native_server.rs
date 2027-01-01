@@ -2839,6 +2839,7 @@ struct ScopedPlayerState {
     selected: usize,
     armor: [Option<horizon_items::items::ItemStack>; 4],
     offhand: Option<horizon_items::items::ItemStack>,
+    elytra_slot: Option<horizon_items::items::ItemStack>,
     carried: Option<horizon_items::items::ItemStack>,
     equipment: horizon_items::equipment::Equipment,
     effects: horizon_client::effects::PlayerEffects,
@@ -2886,6 +2887,7 @@ impl ScopedPlayerState {
             selected: 0,
             armor: Default::default(),
             offhand: None,
+            elytra_slot: None,
             carried: None,
             equipment: Default::default(),
             effects: Default::default(),
@@ -2912,6 +2914,7 @@ impl ScopedPlayerState {
         std::mem::swap(&mut self.selected, &mut guest.selected);
         std::mem::swap(&mut self.armor, &mut guest.armor);
         std::mem::swap(&mut self.offhand, &mut guest.offhand);
+        std::mem::swap(&mut self.elytra_slot, &mut guest.elytra_slot);
         std::mem::swap(&mut self.carried, &mut guest.carried);
         std::mem::swap(&mut self.equipment, &mut guest.equipment);
         std::mem::swap(&mut self.effects, &mut guest.effects);

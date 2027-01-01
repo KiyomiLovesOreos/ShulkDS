@@ -1736,6 +1736,9 @@ struct Game<'a> {
     armor: [Option<ItemStack>; 4],
     /// The off hand (Inventory slot 40, saved as slot 150; menu slot 564 here).
     offhand: Option<ItemStack>,
+    /// The elytra slot (Elytra Slot mod): a glider worn beside the chestplate. Saved as
+    /// inventory slot 153; menu slot 565 here, the inventory menu's slot 46.
+    elytra_slot: Option<ItemStack>,
     /// The body and saddle slots (`EquipmentSlot.BODY`, `SADDLE`; Inventory
     /// slots 41 and 42, saved as 151 and 152). The hands and armor stay in
     /// the fields above. Nothing in the game reads these yet; they are kept
@@ -12974,6 +12977,7 @@ impl<'a> Game<'a> {
             native_title_request: None,
             armor: [None, None, None, None],
             offhand: None,
+            elytra_slot: None,
             equipment: Default::default(),
             hotbar_pop: [0; 10],
             hand: Hand::Main,

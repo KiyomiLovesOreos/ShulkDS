@@ -3476,7 +3476,8 @@ impl Hub {
         );
     }
     pub fn send_inventory(&mut self, i: usize) {
-        let items: Vec<Option<ItemStack>> = (0..46).map(|s| self.guests[i].menu_slot(s)).collect();
+        let count = if crate::elytra_slot::enabled() { 47 } else { 46 };
+        let items: Vec<Option<ItemStack>> = (0..count).map(|s| self.guests[i].menu_slot(s)).collect();
         let net: Vec<_> = items.iter().map(|s| self.stack(s)).collect();
         let carried = self.guests[i].carried.clone();
         let carried_net = self.stack(&carried);
@@ -5976,7 +5977,8 @@ impl Hub {
         // AbstractContainerMenu.broadcastChanges for the inventory menu: the
         // slots are compared where they lie and only the changed ones copied.
         let mut changes = Vec::new();
-        for slot in 0..46 {
+        let count = if crate::elytra_slot::enabled() { 47 } else { 46 };
+        for slot in 0..count {
             let now = self.guests[i].menu_slot_ref(slot);
             if now != self.guests[i].menu_sent[slot].as_ref() {
                 changes.push(slot);

@@ -310,6 +310,8 @@ struct SurvivalInvLayout {
     slot_size: f32,
     armor_x: f32,
     armor_y0: f32,
+    /// Elytra Slot: the y of the extra glider slot above the helmet slot (None when off).
+    elytra_y: Option<f32>,
     player_x: f32,
     player_y: f32,
     player_w: f32,
@@ -2325,7 +2327,13 @@ impl Game<'_> {
     fn survival_inv_layout(&self, x: f32, y: f32, w: f32, h: f32) -> SurvivalInvLayout {
         let include_hotbar_row =
             self.settings.extras.shulkds_hotbar == HotbarPosition::TopScreenClassic;
-        let grid_rows = if include_hotbar_row { 5.2 } else { 4.0 };
+        // Elytra Slot: one more row above the helmet slot for the mod's glider slot.
+        let elytra_row = if crate::elytra_slot::enabled() {
+            1.0
+        } else {
+            0.0
+        };
+        let grid_rows = (if include_hotbar_row { 5.2 } else { 4.0 }) + elytra_row;
         let slot_size = ((h - 30.0) / grid_rows)
             .floor()
             .min(((w - 4.0) / 11.0).floor())
@@ -2335,15 +2343,15 @@ impl Game<'_> {
         } else {
             0.0
         };
-        let grid_h = if include_hotbar_row {
+        let grid_h = (if include_hotbar_row {
             5.0 * slot_size + hotbar_gap
         } else {
             4.0 * slot_size
-        };
+        }) + elytra_row * slot_size;
         let player_w = (w - 4.0 - 10.0 * slot_size)
             .floor()
             .clamp(slot_size, (slot_size * 1.6).floor());
-        let player_h = grid_h;
+        let player_h = grid_h - elytra_row * slot_size;
         let total_w = 10.0 * slot_size + player_w + 4.0;
         let start_x = x + ((w - total_w) * 0.5).round().max(0.0);
 
@@ -2351,20 +2359,23 @@ impl Game<'_> {
         let block_h = grid_h + 5.0 + tray_h;
         let start_y = y + ((h - block_h) * 0.5).floor().max(1.0);
 
+        // The rows below the elytra row are the original 4-row panel.
+        let top = start_y + elytra_row * slot_size;
+        let elytra_y = (elytra_row > 0.0).then_some(start_y);
         let armor_x = start_x;
-        let armor_y0 = start_y;
+        let armor_y0 = top;
         let player_x = armor_x + slot_size + 2.0;
-        let player_y = start_y;
+        let player_y = top;
         let bag_x0 = player_x + player_w + 2.0;
-        let bag_y0 = start_y + slot_size;
+        let bag_y0 = top + slot_size;
         let hotbar_row_y = bag_y0 + 3.0 * slot_size + hotbar_gap;
 
         // Top-right shelf sits strictly above the 9 backpack columns (`bag_x0..bag_x0 + 9 * slot_size`)
         let offhand_x = bag_x0;
-        let offhand_y = start_y;
+        let offhand_y = top;
         let offhand_sz = slot_size;
 
-        let info_y = start_y;
+        let info_y = top;
         let info_h = (slot_size - 3.0).max(12.0);
         let shelf_right = bag_x0 + 9.0 * slot_size;
         let info_x = offhand_x + offhand_sz + 3.0;
@@ -2385,6 +2396,7 @@ impl Game<'_> {
             slot_size,
             armor_x,
             armor_y0,
+            elytra_y,
             player_x,
             player_y,
             player_w,
@@ -2528,6 +2540,23 @@ impl Game<'_> {
     ) {
         let m = self.survival_inv_layout(x, y, w, h);
 
+        // 0. Elytra Slot (565): the mod's glider slot, above the helmet slot.
+        if let Some(ey) = m.elytra_y {
+            let icon = super::native_inventory_slots::resolve_gui_sprite(
+                &self.gui.atlas,
+                "elytraslot:container/slot/elytra",
+            );
+            self.draw_3ds_interactive_slot(
+                batch,
+                565,
+                m.armor_x,
+                ey,
+                m.slot_size,
+                false,
+                icon.as_deref(),
+            );
+        }
+
         // 1. 4 Vertical Armor Slots (Helmet, Chest, Legs, Boots)
         let armor_hints = [
             "gui/sprites/container/slot/helmet",
@@ -2606,6 +2635,10 @@ impl Game<'_> {
             564 => (
                 m.offhand_x + m.offhand_sz * 0.5,
                 m.offhand_y + m.offhand_sz * 0.5,
+            ),
+            565 => (
+                m.armor_x + m.slot_size * 0.5,
+                m.elytra_y.unwrap_or(m.armor_y0) + m.slot_size * 0.5,
             ),
             _ => (px + pw * 0.5, py + ph * 0.35),
         };
@@ -3798,6 +3831,17 @@ impl Game<'_> {
             }
         }
 
+        // 3b. Elytra Slot (565): above the helmet slot.
+        if let Some(ey) = m.elytra_y
+            && lx >= m.armor_x
+            && lx <= m.armor_x + m.slot_size
+            && ly >= ey
+            && ly <= ey + m.slot_size
+        {
+            self.handle_slot_click_interact(565, right_click, false);
+            return;
+        }
+
         // 4. Player Preview Box (tap character to auto-equip best armor)
         if lx >= m.player_x
             && lx <= m.player_x + m.player_w
@@ -3916,6 +3960,15 @@ impl Game<'_> {
         mut quick_move: bool,
     ) {
         self.select_dashboard_slot(slot_idx);
+        // Elytra Slot: glider items only (a non-glider carried stack is refused).
+        if slot_idx == 565
+            && self
+                .carried
+                .as_ref()
+                .is_some_and(|c| !crate::elytra_slot::is_glider(self.res.items(), c))
+        {
+            return;
+        }
         let now = Instant::now();
         let is_double_tap = !right_click
             && self
@@ -4404,6 +4457,30 @@ impl Game<'_> {
                 }
             } else {
                 self.offhand = self.inventory[sh_idx].take();
+                equipped_count += 1;
+            }
+        }
+
+        // Elytra Slot: wear an elytra from the inventory into the extra slot.
+        if crate::elytra_slot::enabled()
+            && !self.creative
+            && self.elytra_slot.is_none()
+            && let Some(el_idx) = (9..36).chain(0..9).find(|&i| {
+                let items = self.res.items();
+                self.inventory[i].as_ref().is_some_and(|s| {
+                    &*s.item == "minecraft:elytra" && crate::elytra_slot::is_glider(items, s)
+                })
+            })
+        {
+            if self.remote.is_some() {
+                if self.remote_menu_ops(&[
+                    (Some(el_idx), 0, horizon_client::menu::Input::Pickup),
+                    (Some(565), 0, horizon_client::menu::Input::Pickup),
+                ]) {
+                    equipped_count += 1;
+                }
+            } else {
+                self.elytra_slot = self.inventory[el_idx].take();
                 equipped_count += 1;
             }
         }

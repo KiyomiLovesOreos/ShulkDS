@@ -150,6 +150,18 @@ fn glider_and_slot(
     (glider, slot)
 }
 
+/// Whether `stack` has the `minecraft:glider` component: its item's own, or a component patch's
+/// (a command's, a save's, the server's). The Elytra Slot rule: any glider may sit in the slot.
+pub fn has_glider(stack: &ItemStack, items: &crate::items::Items) -> bool {
+    let Some(info) = items.get(&stack.item) else {
+        return false;
+    };
+    if stack.data().is_none() {
+        return info.glider;
+    }
+    glider_and_slot(stack, info.glider, info.equip_slot.clone()).0
+}
+
 /// The `consumable` and `blocks_attacks` the server's patch adds to `stack`,
 /// components this client otherwise reads past (a server's sword made to
 /// block, `diamond_sword[blocks_attacks={},consumable={...}]`): the added

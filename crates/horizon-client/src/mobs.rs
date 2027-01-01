@@ -1309,6 +1309,9 @@ pub struct Extra {
     /// and saddle, with their count, damage and components. The enchantments
     /// and trims of the hands and armour are overlaid from `gear`.
     pub equipment: horizon_items::equipment::Equipment,
+    /// Elytra Slot: the glider worn in the mod's extra slot (own player only), drawn as the
+    /// elytra's wings beside the chestplate.
+    pub elytra_slot: Option<crate::items::ItemStack>,
     /// `Cat.RELAX_STATE_ONE`: watching a sleeping owner before lying down.
     pub relax_one: bool,
     /// `Cat.isLyingOnTopOfSleepingPlayer` (the client's own, from `Cat.handleLieDown`).

@@ -341,6 +341,8 @@ impl Game<'_> {
             }
             // InventoryMenu: the shield slot.
             564 => self.native_screen_offhand().unwrap_or((77.0, 62.0)),
+            // Elytra Slot: directly above the off hand slot.
+            565 => (77.0, 44.0),
             300..560 if let Some(p) = self.native_screen_slot(i - 300) => p,
             300..560 => match self.container_kind() {
                 Some(BlockEntity::Furnace(_)) => {
@@ -555,6 +557,9 @@ impl Game<'_> {
         if i == 564 {
             return &mut self.offhand;
         }
+        if i == 565 {
+            return &mut self.elytra_slot;
+        }
         if i >= 300 {
             return self.container_slot_mut(i - 300);
         }
@@ -573,6 +578,7 @@ impl Game<'_> {
             }
             560..=563 => self.armor[i - 560].clone(),
             564 => self.offhand.clone(),
+            565 => self.elytra_slot.clone(),
             i if self.inventory_extra_slot(i).is_some() => self
                 .inventory_extra_slot(i)
                 .and_then(|slot| slot.stack.clone()),
@@ -657,6 +663,24 @@ impl Game<'_> {
                     ox + sx,
                     oy + sy,
                 );
+            }
+            if !self.use_legacy_inventory_layout() && i == 565 {
+                // Elytra Slot: the extra slot's frame and (empty) elytra icon.
+                batch.sprite(
+                    &self.gui.atlas,
+                    "gui/sprites/container/slot",
+                    ox + sx - 1.0,
+                    oy + sy - 1.0,
+                );
+                if self.elytra_slot.is_none()
+                    && let Some(key) =
+                        super::native_inventory_slots::resolve_gui_sprite(
+                            &self.gui.atlas,
+                            "elytraslot:container/slot/elytra",
+                        )
+                {
+                    batch.sprite(&self.gui.atlas, &key, ox + sx, oy + sy);
+                }
             }
             if self.inventory_extra_slot(i).is_some() {
                 batch.sprite(
@@ -1087,6 +1111,13 @@ impl Game<'_> {
                     5
                 } else {
                     0
+                } + if self.craft_size == 2
+                    && !self.legacy_crafting_open()
+                    && crate::elytra_slot::enabled()
+                {
+                    1
+                } else {
+                    0
                 } + self.inventory_extra_slot_count()
             }
         };
@@ -1163,6 +1194,9 @@ impl Game<'_> {
                 }
                 if self.craft_size == 2 && !self.legacy_crafting_open() {
                     v.extend(560..565);
+                    if crate::elytra_slot::enabled() {
+                        v.push(565);
+                    }
                 }
                 let extra = self.inventory_extra_slot_count();
                 if extra > 0 {

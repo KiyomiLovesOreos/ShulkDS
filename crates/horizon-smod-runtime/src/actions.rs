@@ -197,6 +197,10 @@ pub enum SmodAction {
     SetConnectedTextures {
         enabled: bool,
     },
+    /// Elytra Slot: the built-in extra inventory slot that holds a glider beside the chestplate.
+    SetElytraSlot {
+        enabled: bool,
+    },
     /// The built-in first-person body (First Person Model): the own model in first person.
     SetFirstPersonBody(FirstPersonBodyOptions),
     /// Do a Barrel Roll flight controls: banked turns and the rolling camera while gliding.

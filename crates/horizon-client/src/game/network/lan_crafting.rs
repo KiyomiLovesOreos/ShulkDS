@@ -68,6 +68,8 @@ pub(super) fn input(id: i32) -> Input {
 /// The armor's player-container slots, head to feet (`Inventory` 39..36).
 const ARMOR: [usize; 4] = [39, 38, 37, 36];
 const OFFHAND: usize = 40;
+/// The Elytra Slot mod's slot: the player container's 42nd entry (menu slot 46).
+const ELYTRA: usize = 41;
 
 /// The guest's inventory, armor, off hand, selection and carried stack into `menu`.
 pub(super) fn load_player(menu: &mut Menu, g: &Guest) {
@@ -78,6 +80,9 @@ pub(super) fn load_player(menu: &mut Menu, g: &Guest) {
         menu.set_player_item(slot, g.armor[k].clone());
     }
     menu.set_player_item(OFFHAND, g.offhand.clone());
+    if menu.has_elytra_slot() {
+        menu.set_player_item(ELYTRA, g.elytra_slot.clone());
+    }
     menu.selected = g.selected;
     menu.creative = g.creative();
     menu.levels = g.xp_level;
@@ -133,6 +138,9 @@ pub(super) fn store_player(menu: &mut Menu, g: &mut Guest) {
         g.armor[k] = menu.player_item(slot).cloned();
     }
     g.offhand = menu.player_item(OFFHAND).cloned();
+    if menu.has_elytra_slot() {
+        g.elytra_slot = menu.player_item(ELYTRA).cloned();
+    }
     g.carried = menu.carried.take();
 }
 

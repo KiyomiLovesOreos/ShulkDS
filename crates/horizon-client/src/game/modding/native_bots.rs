@@ -244,6 +244,9 @@ impl Game<'_> {
             &g.armor,
             mainhand,
             g.offhand.as_ref(),
+            g.elytra_slot
+                .as_ref()
+                .filter(|_| crate::elytra_slot::enabled()),
         )
         .next()
         .is_some();

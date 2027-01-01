@@ -309,6 +309,8 @@ enum Role {
     Plain,
     /// `ArmorSlot` for the equipment slot with this `EquipmentSlot.getIndex`.
     Armor(usize),
+    /// Elytra Slot: the extra slot that holds a glider beside the chestplate (glider items only).
+    Elytra,
     Shulker,
     Fuel,
     /// `FurnaceResultSlot`.
@@ -638,7 +640,9 @@ pub const OUT_OF_BOUNDS: &str = "IndexOutOfBoundsException";
 impl Menu {
     pub fn new(kind: Kind) -> Self {
         let mut containers: [Vec<Option<ItemStack>>; 4] = Default::default();
-        containers[PLAYER] = vec![None; 41];
+        // 36 inventory, 4 armour, the off hand (40) and the elytra slot (41, only in the
+        // inventory menu when the Elytra Slot mod is on: `add_elytra_slot`).
+        containers[PLAYER] = vec![None; 42];
         let mut slots = Vec::new();
         let mut grid_size = 0;
         let main = |n: usize, role: Role| -> Vec<Slot> {
@@ -967,6 +971,15 @@ impl Menu {
         }
         containers[GRID] = vec![None; grid_size * grid_size];
         containers[RESULT] = vec![None; 1];
+        // Elytra Slot: the survival inventory menu (both sides build it with `Menu::new`) gains
+        // the extra glider slot after the off hand while the mod is on.
+        if kind == Kind::Inventory && crate::elytra_slot::enabled() {
+            slots.push(Slot {
+                container: PLAYER,
+                index: 41,
+                role: Role::Elytra,
+            });
+        }
         Self {
             stamp: storage::MutationStamp::fresh(),
             state: storage::State {
@@ -1735,6 +1748,34 @@ impl Menu {
         self.state.containers[PLAYER][i].as_ref()
     }
 
+    /// Elytra Slot: give the survival inventory menu the 47th slot (menu slot 46, the player
+    /// container's index 41), the extra slot that holds a glider beside the chestplate.
+    pub fn add_elytra_slot(&mut self) {
+        if self.state.kind != Kind::Inventory
+            || self
+                .state
+                .slots
+                .iter()
+                .any(|slot| slot.role == Role::Elytra)
+        {
+            return;
+        }
+        self.touch();
+        self.state.slots.push(Slot {
+            container: PLAYER,
+            index: 41,
+            role: Role::Elytra,
+        });
+    }
+
+    /// Whether this menu carries the Elytra Slot mod's slot (menu slot 46).
+    pub fn has_elytra_slot(&self) -> bool {
+        self.state
+            .slots
+            .iter()
+            .any(|slot| slot.role == Role::Elytra)
+    }
+
     pub fn set_player_item(&mut self, i: usize, stack: Option<ItemStack>) {
         self.touch();
         self.state.containers[PLAYER][i] = stack;
@@ -1792,6 +1833,7 @@ impl Menu {
         match self.state.slots[s].role {
             Role::Plain | Role::CreativeDisplay => true,
             Role::Armor(eq) => Self::armor_may_place(env, eq, stack),
+            Role::Elytra => crate::elytra_slot::is_glider(env.items, stack),
             Role::MountEquip(slot) => self.mount_may_place(env, slot, stack),
             Role::Shulker => fits_inside_container_items(env.loop_context, env.items, stack),
             Role::Mod | Role::ModResult => self.state.slots[s].role == Role::Mod,
@@ -1887,7 +1929,7 @@ impl Menu {
                     );
                     o.satisfied_by(env.items, a, b) || o.satisfied_by(env.items, b, a)
                 }),
-            Role::Armor(_) | Role::MountEquip(_) => match self.slot(s) {
+            Role::Armor(_) | Role::MountEquip(_) | Role::Elytra => match self.slot(s) {
                 Some(stack) => {
                     self.state.creative || !env.enchantments.prevents_armor_change(stack)
                 }
@@ -2027,6 +2069,7 @@ impl Menu {
     fn vanilla_slot_max(&self, s: usize, stack: &ItemStack) -> u32 {
         match self.state.slots[s].role {
             Role::Armor(_)
+            | Role::Elytra
             | Role::MountEquip(_)
             | Role::Potion
             | Role::EnchantItem
@@ -3059,6 +3102,11 @@ impl Menu {
                     if !self.move_to(env, &mut stack, 9, 45, false) {
                         return None;
                     }
+                } else if index == 46 {
+                    // Elytra Slot: a shift-click out of the elytra slot goes to the inventory.
+                    if !self.move_to(env, &mut stack, 9, 45, false) {
+                        return None;
+                    }
                 } else if matches!(equip, Equip::Armor(eq) if armor_free(self, eq)) {
                     let Equip::Armor(eq) = equip else {
                         unreachable!()
@@ -3069,6 +3117,16 @@ impl Menu {
                     }
                 } else if matches!(equip, Equip::Offhand) && !self.has_item(45) {
                     if !self.move_to(env, &mut stack, 45, 46, false) {
+                        return None;
+                    }
+                } else if matches!(equip, Equip::Armor(2))
+                    && self.has_elytra_slot()
+                    && !self.has_item(46)
+                    && crate::elytra_slot::is_glider(env.items, &clicked)
+                {
+                    // The chest slot is taken (a chestplate): a glider goes to the empty
+                    // elytra slot, so both can be worn.
+                    if !self.move_to(env, &mut stack, 46, 47, false) {
                         return None;
                     }
                 } else if (9..36).contains(&index) {

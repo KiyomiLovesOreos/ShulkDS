@@ -739,6 +739,11 @@ impl Game<'_> {
         for (slot, stack) in horizon_items::equipment::ARMOR.into_iter().zip(armor) {
             m.extra.set_slot_stack(slot, stack);
         }
+        // Elytra Slot: the glider worn beside the chestplate draws its wings.
+        m.extra.elytra_slot = self
+            .elytra_slot
+            .clone()
+            .filter(|_| crate::elytra_slot::enabled());
         m.extra.crouching = crouching;
         // Guests and server players take their pose from DATA_POSE, not here.
         m.extra.avatar_pose = own_pose.unwrap_or(pose);
@@ -1511,8 +1516,15 @@ impl Game<'_> {
         }
         let stack = m
             .extra
-            .slot_stack(horizon_items::equipment::CHEST)
-            .filter(|s| chest == Some(&*s.item));
+            .elytra_slot
+            .as_ref()
+            .or_else(|| {
+                m.extra
+                    .slot_stack(horizon_items::equipment::CHEST)
+                    .filter(|s| chest == Some(&*s.item))
+            })
+            .cloned();
+        let stack = stack.as_ref();
         let mut base = horizon_client::mobs::render::base_transform(m, partial, camera);
         // The wings hang from the shoulders: a body a mod bent carries them on its chest.
         if let Some(upper) = horizon_client::mobs::render::upper_body(m, self.res.mob_data()) {
@@ -1833,6 +1845,10 @@ impl Game<'_> {
             return;
         };
         if m.is_invisible() {
+            return;
+        }
+        // Elytra Slot: a glider in the extra slot shows its wings where a cape would hang.
+        if m.extra.elytra_slot.is_some() {
             return;
         }
         // CapeLayer.hasLayer: the worn stack's own `equippable` asset.

@@ -443,6 +443,9 @@ impl Game<'_> {
         };
         menu.set_registry_id(menu_id);
         menu.set_block_pos(self.container.map(|(x, y, z)| [x, y, z]));
+        if matches!(kind, Kind::Inventory) && crate::elytra_slot::enabled() {
+            menu.add_elytra_slot();
+        }
         if matches!(kind, Kind::Mount(_)) {
             menu.mount = self.mount_menu_entity();
         }
@@ -487,6 +490,7 @@ impl Game<'_> {
                         100..109 if g - 100 < self.cells => Some(1 + g - 100),
                         560..564 if !self.table => Some(5 + g - 560),
                         564 if !self.table => Some(45),
+                        565 if !self.table => Some(46),
                         9..36 => Some(main + g - 9),
                         0..9 => Some(main + 27 + g),
                         _ => None,
@@ -510,6 +514,7 @@ impl Game<'_> {
                         1..=9 if i - 1 < self.cells => Some(100 + i - 1),
                         5..9 if !self.table => Some(560 + i - 5),
                         45 if !self.table => Some(564),
+                        46 if !self.table => Some(565),
                         _ if i >= main && i < main + 27 => Some(9 + i - main),
                         _ if i >= main + 27 && i < main + 36 => Some(i - main - 27),
                         _ => None,
@@ -1058,7 +1063,10 @@ impl Game<'_> {
             return;
         }
         if shift
-            && (slot < 36 || (560..564).contains(&slot) || (100..109).contains(&slot))
+            && (slot < 36
+                || (560..564).contains(&slot)
+                || (100..109).contains(&slot)
+                || slot == 565)
             && self.inventory_quick_move(slot)
         {
             return;
@@ -1073,6 +1081,18 @@ impl Game<'_> {
             }
             std::mem::swap(&mut self.carried, &mut self.armor[slot - 560]);
             self.apply_equipment();
+            return;
+        }
+        if slot == 565 {
+            // Elytra Slot: glider items only.
+            let fits = self
+                .carried
+                .as_ref()
+                .is_none_or(|c| crate::elytra_slot::is_glider(self.res.items(), c));
+            if !fits {
+                return;
+            }
+            std::mem::swap(&mut self.carried, &mut self.elytra_slot);
             return;
         }
         let carried = self.carried.take();

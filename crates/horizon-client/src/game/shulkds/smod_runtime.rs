@@ -248,6 +248,7 @@ pub(in crate::game) fn load_for_world(
 
     if smod_ids.is_empty() && client_smods.is_empty() {
         crate::game::first_person_model::set_settings(Default::default());
+        crate::elytra_slot::set_settings(Default::default());
         crate::barrel_roll::set_settings(Default::default());
         crate::contrails::set_settings(Default::default());
         crate::game::appleskin::set_settings(Default::default());
@@ -261,6 +262,7 @@ pub(in crate::game) fn load_for_world(
     // A client mod's engine feature starts from its default on every runtime load; the mod's
     // own load event re-applies its saved settings.
     crate::game::first_person_model::set_settings(Default::default());
+    crate::elytra_slot::set_settings(Default::default());
     crate::barrel_roll::set_settings(Default::default());
     crate::contrails::set_settings(Default::default());
     crate::game::appleskin::set_settings(Default::default());
@@ -955,6 +957,7 @@ impl Game<'_> {
                         | SmodAction::OpenScreen { .. }
                         | SmodAction::CloseScreen
                         | SmodAction::SetConnectedTextures { .. }
+                        | SmodAction::SetElytraSlot { .. }
                         | SmodAction::SetFirstPersonBody(..)
                         | SmodAction::SetBarrelRoll(..)
                         | SmodAction::SetContrails(..)
@@ -1153,6 +1156,11 @@ impl Game<'_> {
                     if self.renderer.is_some() {
                         self.all_sections_changed();
                     }
+                }
+                SmodAction::SetElytraSlot { enabled } => {
+                    crate::elytra_slot::set_settings(crate::elytra_slot::Settings {
+                        enabled,
+                    });
                 }
                 SmodAction::SetFirstPersonBody(options) => {
                     crate::game::first_person_model::set_settings(

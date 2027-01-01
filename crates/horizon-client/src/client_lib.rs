@@ -175,6 +175,7 @@ pub mod player_sync;
 pub mod portal_sections;
 pub mod barrel_roll;
 pub mod contrails;
+pub mod elytra_slot;
 pub mod pose;
 pub mod postprocess_ready;
 pub mod pregen;

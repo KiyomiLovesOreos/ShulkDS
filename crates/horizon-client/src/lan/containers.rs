@@ -1475,6 +1475,9 @@ impl Hub {
             .collect();
         let total = if in_menu {
             self.guests[i].menu.as_ref().map_or(0, Menu::slot_count)
+        } else if crate::elytra_slot::enabled() {
+            // The survival inventory menu with the Elytra Slot mod's extra slot.
+            47
         } else {
             46
         };

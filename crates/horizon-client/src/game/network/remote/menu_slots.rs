@@ -40,6 +40,8 @@ impl Game<'_> {
                 36..=44 => Some(s - 36),
                 // InventoryMenu.SHIELD_SLOT: the off hand.
                 45 => Some(564),
+                // Elytra Slot: the extra glider slot (only sent when the mod is on).
+                46 => Some(565),
                 _ => None,
             },
             "minecraft:crafting" => match s {

@@ -7769,6 +7769,12 @@ impl Level {
                         if stack_fits_the_file("equipment", &Tag::compound(entries)) {
                             equipment.set(*ordinal, Some(stack));
                         }
+                    } else {
+                        // An extra inventory slot the fork adds (Elytra Slot's, 153):
+                        // kept in the Inventory list under its own slot number.
+                        let mut entries = vec![("Slot", Tag::Byte(*slot as i8))];
+                        entries.extend(encode_item(&stack));
+                        inventory.push(Tag::compound(entries));
                     }
                 }
             }

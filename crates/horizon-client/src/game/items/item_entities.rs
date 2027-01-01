@@ -1187,6 +1187,7 @@ impl Game<'_> {
                 stacks.extend(self.inventory.iter_mut().filter_map(&mut drop));
                 stacks.extend(self.armor.iter_mut().rev().filter_map(&mut drop));
                 stacks.extend(drop(&mut self.offhand));
+                stacks.extend(drop(&mut self.elytra_slot));
                 stacks.extend(self.equipment.iter_mut().filter_map(&mut drop));
             }
             let enchantments = &world_stations!(self).enchantments;

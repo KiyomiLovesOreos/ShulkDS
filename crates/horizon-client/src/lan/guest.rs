@@ -653,6 +653,8 @@ pub struct Guest {
     /// (`Game::force_location_effects`); swapped the same way.
     pub force_location_effects: bool,
     pub offhand: Option<ItemStack>,
+    /// The elytra slot (Elytra Slot mod): a glider worn beside the chestplate.
+    pub elytra_slot: Option<ItemStack>,
     /// `EquipmentSlot.BODY` and `SADDLE`, kept and saved like `Game::equipment`.
     pub equipment: horizon_items::equipment::Equipment,
     /// Converted tracking stacks, invalidated when their full source stack changes.
@@ -1274,6 +1276,7 @@ impl Guest {
             location_equipment: Default::default(),
             force_location_effects: false,
             offhand: None,
+            elytra_slot: None,
             equipment: Default::default(),
             equipment_cache: Default::default(),
             selected: 0,
@@ -1301,7 +1304,7 @@ impl Guest {
             sent_effects: Vec::new(),
             sent_boss_bars: std::collections::HashMap::new(),
             vehicle_effects: None,
-            menu_sent: vec![None; 46],
+            menu_sent: vec![None; 47],
             sent_carried: Some(None),
             menu_state: 0,
             sent_health: None,
@@ -2013,6 +2016,7 @@ impl Guest {
             9..=35 => self.inventory.get(slot).and_then(|s| s.as_ref()),
             36..=44 => self.inventory.get(slot - 36).and_then(|s| s.as_ref()),
             45 => self.offhand.as_ref(),
+            46 => self.elytra_slot.as_ref(),
             _ => None,
         }
     }
@@ -2028,10 +2032,10 @@ impl Guest {
             self.menu_sent[slot] = self.menu_slot(slot);
         }
     }
-    /// The open menu's packets also told the client the armour (5..=8) and
-    /// off-hand (45) slots, so the inventory menu's sync has nothing to add.
+    /// The open menu's packets also told the client the armour (5..=8), off-hand (45) and
+    /// elytra-slot (46) slots, so the inventory menu's sync has nothing to add.
     pub fn equipment_told(&mut self) {
-        for slot in [5, 6, 7, 8, 45] {
+        for slot in [5, 6, 7, 8, 45, 46] {
             self.menu_sent[slot] = self.menu_slot(slot);
         }
     }
@@ -2059,6 +2063,7 @@ impl Guest {
             9..=35 => self.inventory[slot] = item,
             36..=44 => self.inventory[slot - 36] = item,
             45 => self.offhand = item,
+            46 => self.elytra_slot = item,
             _ => {}
         }
     }
