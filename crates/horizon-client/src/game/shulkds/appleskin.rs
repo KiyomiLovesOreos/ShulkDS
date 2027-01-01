@@ -7,11 +7,15 @@
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use horizon_client::hud::rgba;
 use horizon_client::hud_layout::{Blend, GuiDraw, HealthInputs};
 use horizon_client::items::{ItemInfo, ItemStack};
 
 use super::Game;
+
+/// `GuiDraw` colours are ARGB (`hud_layout::abgr` converts them for the batch).
+const fn argb(r: u8, g: u8, b: u8, a: u8) -> u32 {
+    ((a as u32) << 24) | ((r as u32) << 16) | ((g as u32) << 8) | b as u32
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Settings {
@@ -121,7 +125,7 @@ const SATURATION_ICONS: [[&str; 9]; 4] = [
     ],
 ];
 
-fn palette_rgba(ch: u8, alpha: u8, color: [f32; 3]) -> Option<u32> {
+fn palette_argb(ch: u8, alpha: u8, color: [f32; 3]) -> Option<u32> {
     let base = [
         (color[0].clamp(0.0, 1.0) * 255.0).round() as u8,
         (color[1].clamp(0.0, 1.0) * 255.0).round() as u8,
@@ -154,7 +158,7 @@ fn palette_rgba(ch: u8, alpha: u8, color: [f32; 3]) -> Option<u32> {
         b'j' => [40, 40, 40],
         _ => return None,
     };
-    Some(rgba(rgb[0], rgb[1], rgb[2], alpha))
+    Some(argb(rgb[0], rgb[1], rgb[2], alpha))
 }
 
 fn saturation_frame(share: f32) -> usize {
@@ -189,7 +193,7 @@ fn draw_saturation_icon(
 ) {
     for (row, line) in SATURATION_ICONS[frame].iter().enumerate() {
         for (col, ch) in line.bytes().enumerate() {
-            if let Some(color) = palette_rgba(ch, alpha, base_color) {
+            if let Some(color) = palette_argb(ch, alpha, base_color) {
                 let cx = x + col as i32;
                 let cy = y + row as i32;
                 out.push(GuiDraw::Fill {
@@ -212,7 +216,7 @@ fn sprite(name: &'static str, (x, y): (i32, i32), alpha: u8) -> GuiDraw {
         w: 9,
         h: 9,
         region: None,
-        color: rgba(255, 255, 255, alpha),
+        color: argb(255, 255, 255, alpha),
         blend: Blend::Textured,
     }
 }
@@ -366,7 +370,7 @@ pub fn hud_draws(
                             y0: right_y + row,
                             x1: sx + 1,
                             y1: right_y + row + 1,
-                            color: rgba(40, 40, 40, 191),
+                            color: argb(40, 40, 40, 191),
                         });
                     }
                 }
@@ -556,13 +560,13 @@ impl Game<'_> {
         if nutrition != 0 {
             lines.push((
                 format!("Hunger +{nutrition}"),
-                rgba(85, 255, 85, 255),
+                argb(85, 255, 85, 255),
             ));
         }
         if saturation > 0.0 {
             lines.push((
                 format!("Saturation +{saturation:.1}"),
-                rgba(255, 217, 27, 255),
+                argb(255, 217, 27, 255),
             ));
         }
         lines
