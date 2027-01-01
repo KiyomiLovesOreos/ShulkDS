@@ -119,6 +119,47 @@ pub(in crate::game) fn ui_snapshot() -> UiRegistry {
         .clone()
 }
 
+/// The `.smod` config pages (from `shulk.ui.set_config`) in the shape the ShulkDS options
+/// UI builds config page rows from.
+pub(in crate::game) fn smod_config_pages() -> std::collections::BTreeMap<
+    String,
+    horizon_client_render::options_ui::SmodConfigPage,
+> {
+    use horizon_client_render::options_ui::{SmodConfigPage, SmodConfigWidget};
+    use horizon_smod_runtime::UiWidget;
+    let snap = ui_snapshot();
+    snap.config_pages
+        .into_iter()
+        .map(|(mod_id, def)| {
+            let widgets = def
+                .widgets
+                .into_iter()
+                .filter_map(|w| match w {
+                    UiWidget::Label { text, .. } => Some(SmodConfigWidget::Label(text)),
+                    UiWidget::Toggle {
+                        label, action, value, ..
+                    } => Some(SmodConfigWidget::Toggle {
+                        label,
+                        action,
+                        value,
+                    }),
+                    UiWidget::Button {
+                        label, action, ..
+                    } => Some(SmodConfigWidget::Button { label, action }),
+                    _ => None,
+                })
+                .collect();
+            (
+                mod_id,
+                SmodConfigPage {
+                    title: def.title,
+                    widgets,
+                },
+            )
+        })
+        .collect()
+}
+
 /// Whether any `.smod` Lua script, Wasm module, or custom UI entry is currently loaded.
 pub(in crate::game) fn has_active_mods() -> bool {
     let h = host();
@@ -618,7 +659,12 @@ impl Game<'_> {
 
     /// Client-window per-frame drain of hardware/UI actions emitted by server-thread scripts,
     /// client `.smod` UI events and the ~20 Hz client `.smod` tick.
+    pub(in crate::game) fn refresh_smod_configs(&mut self) {
+        self.ui.options.smod_configs = smod_config_pages();
+    }
+
     pub(in crate::game) fn smod_tick_client(&mut self) {
+        self.refresh_smod_configs();
         if !has_active_mods() {
             return;
         }

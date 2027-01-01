@@ -94,6 +94,8 @@ enum OptHitAction {
     CancelBind,
     GraphicsPage(graphics_ui::Page),
     Row(usize),
+    /// The small gear button at a row's right edge (opens the mod's config page).
+    RowGear(usize),
     PackToggle { index: usize, selected: bool },
     PackMove { index: usize, up: bool },
     Scrollbar,
@@ -116,6 +118,8 @@ pub(super) struct ShulkdsOptionsState {
     pub scroll: f32,
     pub max_scroll: f32,
     pub focus_row: usize,
+    /// The focused row's submenu/arrow button is focused instead of the row itself.
+    focus_gear: bool,
     last_page_key: u64,
     hits: Vec<OptHitRect>,
     slider_tracks: Vec<(usize, [f32; 4], ActiveSlider)>,
@@ -153,6 +157,7 @@ impl Default for ShulkdsOptionsState {
             scroll: 0.0,
             max_scroll: 0.0,
             focus_row: 0,
+            focus_gear: false,
             last_page_key: 0,
             hits: Vec::new(),
             slider_tracks: Vec::new(),
@@ -190,6 +195,7 @@ impl ShulkdsOptionsState {
         self.scroll = 0.0;
         self.max_scroll = 0.0;
         self.focus_row = 0;
+        self.focus_gear = false;
         self.last_page_key = 0;
         self.pointer_down = false;
         self.drag_scrolling = false;
@@ -573,6 +579,7 @@ impl Game<'_> {
         if pkey != self.shulkds_options.last_page_key {
             self.shulkds_options.last_page_key = pkey;
             self.shulkds_options.scroll = 0.0;
+            self.shulkds_options.focus_gear = false;
             self.shulkds_options.focus_row = model.rows.iter().position(is_selectable).unwrap_or(0);
         } else if !model.rows.is_empty() {
             self.shulkds_options.focus_row =
@@ -582,6 +589,13 @@ impl Game<'_> {
             {
                 self.shulkds_options.focus_row = idx;
             }
+        }
+        if !model
+            .rows
+            .get(self.shulkds_options.focus_row)
+            .is_some_and(|r| r.gear_act.is_some())
+        {
+            self.shulkds_options.focus_gear = false;
         }
         self.shulkds_options.last_focused_info = self.build_focused_info(&model);
         self.shulkds_options.last_model = Some(model.clone());
@@ -1779,7 +1793,15 @@ impl Game<'_> {
             }
             ShulkdsOptKind::Toggle { on, value_text, .. }
             | ShulkdsOptKind::GraphicsToggle { on, value_text, .. } => {
-                draw_mc_button(batch, &self.gui.atlas, r, row.active, focused);
+                // A row with a gear act (a mod config page) gets its own small arrow button
+                // beside the row, the same `>` submenu arrow other rows show.
+                let arrow_w = if row.gear_act.is_some() { rh } else { 0.0 };
+                let gap = if row.gear_act.is_some() { 2.0 } else { 0.0 };
+                let gear_focused = focused && self.shulkds_options.focus_gear && row.gear_act.is_some();
+                let row_focused = focused && !gear_focused;
+                let br = [rx, ry, (rw - arrow_w - gap).max(40.0), rh];
+                let [bx, by, bw, bh] = br;
+                draw_mc_button(batch, &self.gui.atlas, br, row.active, row_focused);
                 let disp_val = match value_text.as_str() {
                     "On" | "ON" => "ON",
                     "Off" | "OFF" => "OFF",
@@ -1787,9 +1809,9 @@ impl Game<'_> {
                 };
                 let vw = self.gui.atlas.font.width(disp_val) * 0.85;
                 let pill_w = (vw + 10.0).max(30.0);
-                let pill_h = rh - 6.0;
-                let px = rx + rw - pill_w - 4.0;
-                let py = ry + 3.0;
+                let pill_h = bh - 6.0;
+                let px = bx + bw - pill_w - 4.0;
+                let py = by + 3.0;
                 draw_value_pill(batch, &self.gui.atlas, px, py, pill_w, pill_h);
                 batch.text_scaled(
                     &self.gui.atlas,
@@ -1806,16 +1828,16 @@ impl Game<'_> {
                     },
                     false,
                 );
-                let lbl = fit_text(&self.gui.atlas, label, (px - rx - 10.0).max(24.0));
+                let lbl = fit_text(&self.gui.atlas, label, (px - bx - 10.0).max(24.0));
                 batch.text_scaled(
                     &self.gui.atlas,
                     &lbl,
-                    rx + 6.0,
-                    mc_btn_text_y(ry, rh, 0.92),
+                    bx + 6.0,
+                    mc_btn_text_y(by, bh, 0.92),
                     0.92,
                     if !row.active {
                         COL_TEXT_DISABLED
-                    } else if focused {
+                    } else if row_focused {
                         COL_TEXT_FOCUS
                     } else {
                         COL_TEXT_WHITE
@@ -1823,9 +1845,33 @@ impl Game<'_> {
                     true,
                 );
                 self.shulkds_options.hits.push(OptHitRect {
-                    rect: r,
+                    rect: br,
                     action: OptHitAction::Row(idx),
                 });
+                if row.gear_act.is_some() {
+                    let ar = [rx + rw - arrow_w, ry, arrow_w, rh];
+                    draw_mc_button(batch, &self.gui.atlas, ar, row.active, gear_focused);
+                    let aw = self.gui.atlas.font.width(">") * 0.95;
+                    batch.text_scaled(
+                        &self.gui.atlas,
+                        ">",
+                        ar[0] + (arrow_w - aw) * 0.5,
+                        mc_btn_text_y(ry, rh, 0.95),
+                        0.95,
+                        if !row.active {
+                            COL_TEXT_DISABLED
+                        } else if gear_focused {
+                            COL_TEXT_FOCUS
+                        } else {
+                            COL_TEXT_WHITE
+                        },
+                        true,
+                    );
+                    self.shulkds_options.hits.push(OptHitRect {
+                        rect: ar,
+                        action: OptHitAction::RowGear(idx),
+                    });
+                }
             }
             ShulkdsOptKind::Language { selected, .. } => {
                 draw_mc_button(batch, &self.gui.atlas, r, row.active, focused || *selected);
@@ -2382,7 +2428,29 @@ impl Game<'_> {
             }
             OptHitAction::Row(idx) => {
                 self.shulkds_options.focus_row = idx;
+                self.shulkds_options.focus_gear = false;
                 self.activate_shulkds_options_row(idx, false, fb);
+            }
+            OptHitAction::RowGear(idx) => {
+                self.shulkds_options.focus_row = idx;
+                self.shulkds_options.focus_gear = true;
+                let model = self
+                    .shulkds_options
+                    .last_model
+                    .clone()
+                    .unwrap_or_else(|| self.refresh_shulkds_options_model());
+                let gear_act = model.rows.get(idx).and_then(|row| row.gear_act);
+                if let Some(act) = gear_act.and_then(|a| model.acts.get(a).cloned()) {
+                    self.audio.play_button_click();
+                    let ev = self.ui.options.shulkds_activate_act(
+                        &mut self.settings,
+                        &self.gui.atlas,
+                        act,
+                        false,
+                        fb,
+                    );
+                    let _ = self.handle_option_events(ev);
+                }
             }
             OptHitAction::Scrollbar => {}
         }
@@ -2548,9 +2616,12 @@ impl Game<'_> {
             Button::DPadDown => {
                 let step = if model.is_root && cur_pos > 0 { 2 } else { 1 };
                 let next = (cur_pos + step).min(selectable.len() - 1);
-                if selectable[next] != self.shulkds_options.focus_row {
+                if selectable[next] != self.shulkds_options.focus_row
+                    || self.shulkds_options.focus_gear
+                {
                     self.audio.play_ui_focus();
                 }
+                self.shulkds_options.focus_gear = false;
                 self.shulkds_options.focus_row = selectable[next];
                 self.ensure_shulkds_focus_visible(&model);
                 true
@@ -2558,14 +2629,33 @@ impl Game<'_> {
             Button::DPadUp => {
                 let step = if model.is_root && cur_pos > 1 { 2 } else { 1 };
                 let next = cur_pos.saturating_sub(step);
-                if selectable[next] != self.shulkds_options.focus_row {
+                if selectable[next] != self.shulkds_options.focus_row
+                    || self.shulkds_options.focus_gear
+                {
                     self.audio.play_ui_focus();
                 }
+                self.shulkds_options.focus_gear = false;
                 self.shulkds_options.focus_row = selectable[next];
                 self.ensure_shulkds_focus_visible(&model);
                 true
             }
             Button::DPadLeft => {
+                // Back from a row's arrow button to the row itself first.
+                if self.shulkds_options.focus_gear {
+                    self.shulkds_options.focus_gear = false;
+                    self.audio.play_ui_focus();
+                    return true;
+                }
+                if !model.is_root
+                    && model
+                        .rows
+                        .get(self.shulkds_options.focus_row)
+                        .is_some_and(|r| r.gear_act.is_some())
+                {
+                    // Left/right navigate between the row and its arrow button; South
+                    // toggles the row.
+                    return true;
+                }
                 let on_slider = matches!(
                     model
                         .rows
@@ -2608,6 +2698,21 @@ impl Game<'_> {
                 true
             }
             Button::DPadRight => {
+                // A row with its own arrow button (a mod config page): right focuses the
+                // arrow, confirm opens the page; the row itself stays toggled with South.
+                let gear_row = !model.is_root
+                    && model
+                        .rows
+                        .get(self.shulkds_options.focus_row)
+                        .is_some_and(|r| r.gear_act.is_some());
+                if gear_row {
+                    // Right focuses the row's arrow button; from the arrow, right is inert.
+                    if !self.shulkds_options.focus_gear {
+                        self.shulkds_options.focus_gear = true;
+                        self.audio.play_ui_focus();
+                    }
+                    return true;
+                }
                 let on_slider = matches!(
                     model
                         .rows
@@ -2650,7 +2755,18 @@ impl Game<'_> {
                 true
             }
             Button::South => {
-                self.activate_shulkds_options_row(self.shulkds_options.focus_row, false, fb);
+                let gear_row = self.shulkds_options.focus_gear
+                    && model
+                        .rows
+                        .get(self.shulkds_options.focus_row)
+                        .is_some_and(|r| r.gear_act.is_some());
+                if gear_row {
+                    self.execute_shulkds_options_hit(OptHitAction::RowGear(
+                        self.shulkds_options.focus_row,
+                    ));
+                } else {
+                    self.activate_shulkds_options_row(self.shulkds_options.focus_row, false, fb);
+                }
                 true
             }
             Button::East => {

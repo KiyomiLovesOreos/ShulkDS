@@ -695,6 +695,8 @@ impl Loading {
             match event {
                 // No world debug list exists before Game construction.
                 Event::DebugEntriesChanged => {}
+                // `.smod` mods and their config pages exist only once the game runs.
+                Event::SmodConfigAction { .. } => {}
                 Event::GraphicsBenchmark(action) => {
                     if super::graphics_tuning::action(action, &mut self.settings) {
                         self.save_menu_settings();

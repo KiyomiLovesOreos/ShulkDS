@@ -1570,6 +1570,28 @@ pub fn binding_text(key: &str, modifiers: u32) -> Text {
     text.append(keybinds::display_name(key))
 }
 
+/// One widget of a `.smod` mod's config page (from `shulk.ui.set_config`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SmodConfigWidget {
+    Label(String),
+    Toggle {
+        label: String,
+        action: String,
+        value: bool,
+    },
+    Button {
+        label: String,
+        action: String,
+    },
+}
+
+/// A `.smod` mod's config page, shown behind the gear button on its Mods page row.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SmodConfigPage {
+    pub title: String,
+    pub widgets: Vec<SmodConfigWidget>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     Main,
@@ -1590,6 +1612,8 @@ pub enum Page {
     ModProject,
     /// A native mod's settings page: its index in `mods.installed`.
     NativeMod(usize),
+    /// A `.smod` mod's config page (`shulk.ui.set_config`): the interned mod id.
+    SmodConfig(&'static str),
     /// A page a crate registered (`horizon_hooks::pages`): its index in `OptionsUi::pages`.
     Added(usize),
     /// Horizon's shader packs, either kind (`shader_pack_list`).
@@ -1634,6 +1658,23 @@ pub enum Page {
     /// (vanilla's `minecraft:audio/background_music` pools).
     Music,
 }
+/// Intern a `.smod` mod id for `Page::SmodConfig`: ids are a handful per session.
+pub fn intern_smod_id(id: &str) -> &'static str {
+    use std::collections::BTreeSet;
+    use std::sync::{Mutex, OnceLock};
+    static IDS: OnceLock<Mutex<BTreeSet<&'static str>>> = OnceLock::new();
+    let mut ids = IDS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(existing) = ids.get(id) {
+        return existing;
+    }
+    let leaked: &'static str = Box::leak(id.to_owned().into_boxed_str());
+    ids.insert(leaked);
+    leaked
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
     None,
@@ -1648,6 +1689,11 @@ pub enum Act {
     PvpPreset,
     /// PvP & HUD's Edit HUD button.
     HudEditor,
+    /// A widget on a `.smod` mod's config page: its mod id and the action name.
+    SmodConfigAction {
+        mod_id: String,
+        action: String,
+    },
     /// A native mod's key (mod, key) waits for a key; a button of its page.
     /// A key a native mod registered (mod, mapping) waits for a key, or is reset.
     ModKey(usize, usize),
@@ -1815,6 +1861,11 @@ pub enum Event {
     OpenLink(String),
     /// A click on the Mods screen's mod id or version: copy it.
     CopyText(String),
+    /// A widget on a `.smod` mod's config page was pressed: deliver the UI action to the mod.
+    SmodConfigAction {
+        mod_id: String,
+        action: String,
+    },
     /// Browse mods opened: read the registry's index into `mod_browser`.
     BrowseMods,
     /// Install (or update) the registry's content mod with this id.
@@ -1958,6 +2009,9 @@ pub struct OptionsUi {
     /// The pad's focus drives the page: its hidden pointer sits mid-widget, so a tooltip goes
     /// under the widget instead of beside the pointer.
     pub pad_driving: bool,
+    /// `.smod` config pages by mod id, refreshed by the game from the live `.smod` UI
+    /// registry (`shulk.ui.set_config`).
+    pub smod_configs: std::collections::BTreeMap<String, SmodConfigPage>,
     pub languages: Vec<LanguageInfo>,
     language_choice: Option<String>,
     language_search: ui::EditBox,
@@ -2101,6 +2155,7 @@ impl Default for OptionsUi {
             selected_pad_action: None,
             pad_glyphs: crate::pad_glyph::Glyphs::default(),
             pad_driving: false,
+            smod_configs: std::collections::BTreeMap::new(),
             languages: Vec::new(),
             language_choice: None,
             language_search: search,
@@ -2713,6 +2768,7 @@ impl OptionsUi {
             Page::ModBrowser => "horizon.mods.browse.title",
             Page::ModProject => "horizon.mods.browse.project",
             Page::NativeMod(_) => "Mod Settings",
+            Page::SmodConfig(_) => "Mod Config",
             Page::Added(i) => pages::title(i),
             Page::ShaderPacks => "horizon.pages.shader_packs",
             Page::ShaderOptions => "horizon.pages.shader_options",

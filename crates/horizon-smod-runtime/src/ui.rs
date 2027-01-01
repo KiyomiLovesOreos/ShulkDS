@@ -199,6 +199,9 @@ pub struct UiRegistry {
     pub active_screen: Option<ModScreenDef>,
     pub radial_entries: Vec<RadialEntryDef>,
     pub controller_actions: Vec<ControllerActionDef>,
+    /// Config pages a mod registered (`shulk.ui.set_config`), by mod id: the ShulkDS Mods
+    /// page puts a gear button on the mod's row and opens this page.
+    pub config_pages: std::collections::BTreeMap<String, ModScreenDef>,
 }
 
 const MAX_HUDS: usize = 16;
@@ -213,6 +216,7 @@ impl UiRegistry {
             && self.active_screen.is_none()
             && self.radial_entries.is_empty()
             && self.controller_actions.is_empty()
+            && self.config_pages.is_empty()
     }
 
     pub fn clear(&mut self) {
@@ -221,6 +225,7 @@ impl UiRegistry {
         self.active_screen = None;
         self.radial_entries.clear();
         self.controller_actions.clear();
+        self.config_pages.clear();
     }
 
     pub fn upsert_hud(&mut self, mut def: HudOverlayDef, mod_id: &str) {
@@ -271,6 +276,19 @@ impl UiRegistry {
 
     pub fn close_screen(&mut self) {
         self.active_screen = None;
+    }
+
+    /// Register (or replace) the mod's config page: shown behind the gear button on its row
+    /// in the ShulkDS Mods page.
+    pub fn set_config_page(&mut self, mut def: ModScreenDef, mod_id: &str) {
+        if def.mod_id.is_empty() {
+            def.mod_id = mod_id.to_owned();
+        }
+        self.config_pages.insert(mod_id.to_owned(), def);
+    }
+
+    pub fn remove_config_page(&mut self, mod_id: &str) {
+        self.config_pages.remove(mod_id);
     }
 
     pub fn upsert_radial(&mut self, mut def: RadialEntryDef, mod_id: &str) {

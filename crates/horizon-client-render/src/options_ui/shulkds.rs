@@ -73,6 +73,9 @@ pub struct ShulkdsOptRow {
     pub preview_key: &'static str,
     pub icon: Option<&'static str>,
     pub badge: Option<&'static str>,
+    /// An extra act index drawn as a small gear button at the row's right edge (a mod's
+    /// config page opener).
+    pub gear_act: Option<usize>,
     pub kind: ShulkdsOptKind,
 }
 
@@ -85,6 +88,7 @@ impl ShulkdsOptRow {
             preview_key: "",
             icon: None,
             badge: None,
+            gear_act: None,
             kind: ShulkdsOptKind::Header,
         }
     }
@@ -96,6 +100,7 @@ impl ShulkdsOptRow {
             preview_key: "",
             icon: None,
             badge: None,
+            gear_act: None,
             kind: ShulkdsOptKind::Note,
         }
     }
@@ -206,6 +211,9 @@ impl OptionsUi {
                 self.push(Page::NativeMod(i));
                 events.push(Event::NativeSettings(i));
             }
+            Act::SmodConfigAction { mod_id, action } => {
+                events.push(Event::SmodConfigAction { mod_id, action });
+            }
             Act::ModProject(i) => {
                 if let Some(listing) = self.mod_browser.listings.get(i) {
                     self.mod_project = listing.id.clone();
@@ -276,6 +284,8 @@ impl OptionsUi {
         for &p in &self.stack {
             if p == active_page && Self::graphics_page(p).is_some() {
                 out.push(self.graphics_page_active().name().to_owned());
+            } else if let Page::SmodConfig(id) = p {
+                out.push(self.smod_config_title(id));
             } else {
                 out.push(Self::shulkds_page_title_for(s, p));
             }
@@ -284,6 +294,14 @@ impl OptionsUi {
             out.push(Self::shulkds_page_title_for(s, Page::Main));
         }
         out
+    }
+
+    fn smod_config_title(&self, mod_id: &str) -> String {
+        self.smod_configs
+            .get(mod_id)
+            .map(|c| c.title.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("{mod_id} Settings"))
     }
 
     pub fn shulkds_page_title_for(s: &Settings, page: Page) -> String {
@@ -309,6 +327,9 @@ impl OptionsUi {
     pub fn shulkds_page_title(&self, s: &Settings) -> String {
         if Self::graphics_page(self.page()).is_some() {
             return self.graphics_page_active().name().to_owned();
+        }
+        if let Page::SmodConfig(id) = self.page() {
+            return self.smod_config_title(id);
         }
         Self::shulkds_page_title_for(s, self.page())
     }
@@ -365,6 +386,7 @@ impl OptionsUi {
             }
             Page::Credits => "Credits, licenses, and attribution notices.",
             Page::Mods => "Enable, disable, and configure installed mods.",
+            Page::SmodConfig(_) => "Settings for this mod.",
             _ => "Adjust settings below. Changes preview and apply immediately where supported.",
         };
         if page == Page::Language && lang::has("options.language.tooltip") {
@@ -603,8 +625,82 @@ impl OptionsUi {
                             active,
                             preview_key: preview,
                             icon: None,
+                            gear_act: None,
                             badge: cost_badge(st.cost),
                             kind,
+                        });
+                    }
+                }
+            }
+            return ShulkdsPageModel {
+                page,
+                is_root: false,
+                title,
+                description,
+                breadcrumbs,
+                can_back,
+                rows,
+                acts,
+            };
+        }
+
+        // 1b. A `.smod` mod's config page (`shulk.ui.set_config`), from its Mods row gear.
+        if let Page::SmodConfig(mod_id) = page {
+            let widgets: Vec<super::SmodConfigWidget> = self
+                .smod_configs
+                .get(mod_id)
+                .map(|c| c.widgets.clone())
+                .unwrap_or_default();
+            if widgets.is_empty() {
+                rows.push(ShulkdsOptRow::note("This mod has no settings on this page."));
+            }
+            for w in widgets {
+                match w {
+                    super::SmodConfigWidget::Label(text) => rows.push(ShulkdsOptRow::note(&text)),
+                    super::SmodConfigWidget::Toggle {
+                        label,
+                        action,
+                        value,
+                    } => {
+                        let act_idx = acts.len();
+                        acts.push(Act::SmodConfigAction {
+                            mod_id: mod_id.to_owned(),
+                            action,
+                        });
+                        rows.push(ShulkdsOptRow {
+                            label,
+                            tooltip: String::new(),
+                            active: true,
+                            preview_key: "",
+                            icon: None,
+                            badge: None,
+                            gear_act: None,
+                            kind: ShulkdsOptKind::Toggle {
+                                act_idx,
+                                on: value,
+                                value_text: if value { "ON" } else { "OFF" }.to_owned(),
+                            },
+                        });
+                    }
+                    super::SmodConfigWidget::Button { label, action } => {
+                        let act_idx = acts.len();
+                        acts.push(Act::SmodConfigAction {
+                            mod_id: mod_id.to_owned(),
+                            action,
+                        });
+                        rows.push(ShulkdsOptRow {
+                            label,
+                            tooltip: String::new(),
+                            active: true,
+                            preview_key: "",
+                            icon: None,
+                            badge: None,
+                            gear_act: None,
+                            kind: ShulkdsOptKind::Action {
+                                act_idx,
+                                value: None,
+                                has_submenu: false,
+                            },
                         });
                     }
                 }
@@ -690,6 +786,7 @@ impl OptionsUi {
                             preview_key: preview,
                             icon: None,
                             badge,
+                            gear_act: None,
                             kind,
                         });
                     }
@@ -717,6 +814,14 @@ impl OptionsUi {
                     let enabled = s.mods.is_on(i);
                     let act_idx = acts.len();
                     acts.push(Act::ToggleMod(i));
+                    // A client `.smod` with a config page gets a gear button on its row.
+                    let gear_act = (s.mods.client_smods.contains(&m.id)
+                        && self.smod_configs.contains_key(&m.id))
+                    .then(|| {
+                        let idx = acts.len();
+                        acts.push(Act::Push(Page::SmodConfig(super::intern_smod_id(&m.id))));
+                        idx
+                    });
                     let version = s
                         .mods
                         .info
@@ -743,6 +848,7 @@ impl OptionsUi {
                         preview_key: "",
                         icon: Some("item/command_block_minecart"),
                         badge: if enabled { Some("Active") } else { None },
+                        gear_act,
                         kind: ShulkdsOptKind::Toggle {
                             act_idx,
                             on: enabled,
@@ -761,6 +867,7 @@ impl OptionsUi {
                             preview_key: "",
                             icon: Some("shulkds/icon_settings"),
                             badge: None,
+                            gear_act: None,
                             kind: ShulkdsOptKind::Action {
                                 act_idx: settings_idx,
                                 value: None,
@@ -780,6 +887,7 @@ impl OptionsUi {
                 preview_key: "",
                 icon: Some("item/ender_eye"),
                 badge: None,
+                gear_act: None,
                 kind: ShulkdsOptKind::Action {
                     act_idx: browse_idx,
                     value: None,
@@ -795,6 +903,7 @@ impl OptionsUi {
                 preview_key: "",
                 icon: Some("item/chest_minecart"),
                 badge: None,
+                gear_act: None,
                 kind: ShulkdsOptKind::Action {
                     act_idx: folder_idx,
                     value: None,
@@ -850,6 +959,7 @@ impl OptionsUi {
                     preview_key: "",
                     icon: Some("item/chest_minecart"),
                     badge: (compat != crate::pack_screen::Compat::Compatible).then_some("Outdated"),
+                    gear_act: None,
                     kind: ShulkdsOptKind::Pack {
                         index: idx,
                         selected: true,
@@ -884,6 +994,7 @@ impl OptionsUi {
                     preview_key: "",
                     icon: Some("item/bundle"),
                     badge: (compat != crate::pack_screen::Compat::Compatible).then_some("Outdated"),
+                    gear_act: None,
                     kind: ShulkdsOptKind::Pack {
                         index: idx,
                         selected: false,
@@ -957,6 +1068,7 @@ impl OptionsUi {
                         preview_key: preview_key_for_opt(*opt, page_preview),
                         icon: None,
                         badge: None,
+                        gear_act: None,
                         kind: ShulkdsOptKind::Slider {
                             opt: *opt,
                             pos: self.slider_shown(*opt, *value),
@@ -980,6 +1092,7 @@ impl OptionsUi {
                         preview_key: "",
                         icon: None,
                         badge: selected.then_some("Active"),
+                        gear_act: None,
                         kind: ShulkdsOptKind::Language {
                             code: code.clone(),
                             selected: *selected,
@@ -1056,6 +1169,7 @@ impl OptionsUi {
                         preview_key: preview,
                         icon,
                         badge,
+                        gear_act: None,
                         kind,
                     });
                 }
@@ -1425,6 +1539,7 @@ fn icon_for_page(page: Page) -> Option<&'static str> {
         Page::Mods | Page::ModBrowser | Page::ModProject | Page::NativeMod(_) => {
             "item/command_block_minecart"
         }
+        Page::SmodConfig(_) => "shulkds/icon_settings",
         Page::ShaderPacks | Page::ShaderOptions => "item/glowstone_dust",
         Page::Horizon => "shulkds/icon_settings",
         Page::Extras | Page::Added(_) => "item/nether_star",

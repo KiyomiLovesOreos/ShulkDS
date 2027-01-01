@@ -977,6 +977,37 @@ fn install_shulk_api(
         let b = Arc::clone(bridge);
         ui_tbl
             .set(
+                "set_config",
+                lua.create_function(move |lua, val: LuaValue| {
+                    let def: ModScreenDef = lua.from_value(val)?;
+                    let mut guard = b.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mod_id = guard.mod_id.clone();
+                    guard.ui.set_config_page(def, &mod_id);
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        ui_tbl
+            .set(
+                "remove_config",
+                lua.create_function(move |_, ()| {
+                    let mut guard = b.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mod_id = guard.mod_id.clone();
+                    guard.ui.remove_config_page(&mod_id);
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        ui_tbl
+            .set(
                 "open_screen",
                 lua.create_function(move |lua, val: LuaValue| {
                     let mut def: ModScreenDef = lua.from_value(val)?;

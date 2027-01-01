@@ -753,6 +753,16 @@ impl Game<'_> {
                 }
                 Event::OpenShaderPackFolder => self.open_game_folder(&Self::shader_packs_dir()),
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
+                Event::SmodConfigAction { mod_id, action } => {
+                    self.smod_emit_client_event(
+                        crate::game::smod_runtime::OwnedSmodEvent::UiAction {
+                            mod_id,
+                            action,
+                            value: None,
+                        },
+                    );
+                    self.refresh_smod_configs();
+                }
                 Event::NativeSetting(i, j) => self.native_setting_event(i, j),
                 Event::Credits => self.open_win_screen(false, super::win::Finish::Options),
                 Event::HudEditor => self.open_hud_editor(true),
