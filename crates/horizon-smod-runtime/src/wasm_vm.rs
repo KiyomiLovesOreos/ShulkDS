@@ -5,7 +5,7 @@
 //! Every callback runs with a strict fuel budget and 16 MiB linear memory ceiling.
 
 use crate::{
-    actions::{BlockReader, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent},
+    actions::{BlockPropertyReader, BlockReader, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent},
     storage::ModStorage,
     ui::{
         BottomTabDef, ControllerActionDef, HudOverlayDef, ModScreenDef, RadialEntryDef, UiRegistry,
@@ -190,6 +190,7 @@ impl WasmModVm {
         ctx: &SmodContext,
         ui: &mut UiRegistry,
         blocks: Option<BlockReader<'_>>,
+        _properties: Option<BlockPropertyReader<'_>>,
     ) -> Result<(bool, Vec<SmodAction>), String> {
         if let SmodEvent::UiAction { mod_id, .. } | SmodEvent::ControllerAction { mod_id, .. } =
             event

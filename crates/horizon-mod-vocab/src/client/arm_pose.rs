@@ -37,6 +37,8 @@ pub enum ArmPose {
     Spear,
     /// A brush being used (`HumanoidModel.ArmPose.BRUSH`).
     Brush,
+    /// Both arms raised above horizontal and spread: a held glider, a paraglider, etc.
+    BothUp,
     /// A pose registered once through `ArmPosesRegistrar`.
     Custom(CustomArmPose),
 }

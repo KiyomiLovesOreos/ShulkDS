@@ -46,7 +46,7 @@ fn decode_stack(
     synced: &Dynamic,
     creative: Option<Creative<'_>>,
 ) -> Option<ItemStack> {
-    let Some(name) = resolve_item_name(builtin, s.item).filter(|&name| name != "minecraft:air")
+    let Some(name) = resolve_item_name(builtin, synced, s.item).filter(|&name| name != "minecraft:air")
     else {
         return Some(ItemStack::new("minecraft:air", 0));
     };
@@ -644,8 +644,18 @@ fn dye_name(id: i32) -> &'static str {
         .map_or("white", |d| d.0)
 }
 
-fn resolve_item_name(builtin: &Builtin, id: i32) -> Option<&str> {
-    builtin.get("minecraft:item").and_then(|i| i.name(id))
+fn resolve_item_name<'a>(builtin: &'a Builtin, synced: &'a Dynamic, id: i32) -> Option<&'a str> {
+    if let Some(name) = builtin.get("minecraft:item").and_then(|i| i.name(id)) {
+        return Some(name);
+    }
+    // Mod items are appended after vanilla in the dynamic registry.
+    let base = builtin.get("minecraft:item").map_or(0, |i| i.names.len() as i32);
+    let idx = (id - base) as usize;
+    synced
+        .registries
+        .get("minecraft:item")
+        .and_then(|entries| entries.get(idx))
+        .map(|(name, _)| name.as_str())
 }
 
 /// The item's patched components as vanilla's `components` compound.
@@ -1132,7 +1142,7 @@ fn template_tag(
     synced: &Dynamic,
     creative: Option<Creative<'_>>,
 ) -> Option<Tag> {
-    let name = resolve_item_name(builtin, t.item).filter(|&name| name != "minecraft:air")?;
+    let name = resolve_item_name(builtin, synced, t.item).filter(|&name| name != "minecraft:air")?;
     if !horizon_items::item_data::TEMPLATE_COUNTS.contains(&i64::from(t.count)) {
         return None;
     }

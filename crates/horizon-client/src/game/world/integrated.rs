@@ -826,6 +826,10 @@ impl Game<'_> {
             }),
         };
         let mut options = self.options.clone();
+        // The server's world tables read the content-mod root the window loaded: the cloned
+        // options can still name the vanilla prepared root, leaving mod items and their
+        // recipes out of the server's registries.
+        options.resources = self.res.core.item_data.root().to_path_buf();
         // A server without a console: no local player, no window, no control socket.
         // Compatibility for gameplay checks outside startup/world loading.
         options.dedicated = Some(Vec::new());

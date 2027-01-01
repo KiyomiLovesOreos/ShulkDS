@@ -46,7 +46,13 @@ impl FakeRegistries {
         crate::content::registry_keys::resolve_fluids(&ids, &[])
     }
     pub(super) fn resolved_item_id(key: crate::ItemKey) -> Option<&'static str> {
-        crate::parts::installed()?.resolved_items.get()?.id(key.0)
+        crate::parts::installed()?
+            .resolved_items
+            .read()
+            .ok()?
+            .as_ref()
+            .copied()?
+            .id(key.0)
     }
 
     /// Gives item `item` the default `component` `value`, as its item report would.
@@ -180,7 +186,7 @@ impl crate::Tags for FakeRegistries {
         Some(false)
     }
     fn items(&self, _: crate::TagKey) -> Option<Vec<crate::ItemKey>> {
-        crate::parts::installed()?.resolved_items.get()?;
+        crate::parts::installed()?.resolved_items.read().ok()?.as_ref()?;
         Some(Vec::new())
     }
     fn fluids(&self, _: crate::TagKey) -> Option<Vec<crate::FluidKey>> {
@@ -210,7 +216,7 @@ impl crate::Tags for FakeRegistries {
         Some(Vec::new())
     }
     fn item_tag_names(&self) -> Option<Vec<crate::Identifier>> {
-        crate::parts::installed()?.resolved_items.get()?;
+        crate::parts::installed()?.resolved_items.read().ok()?.as_ref()?;
         Some(Vec::new())
     }
     fn block_tag_names(&self) -> Option<Vec<crate::Identifier>> {

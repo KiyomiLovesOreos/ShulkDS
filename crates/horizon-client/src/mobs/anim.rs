@@ -887,6 +887,16 @@ fn pose_arm(p: &mut Poses, pose: ArmPose, right: bool, h: &Hum) {
             p.yrot(arm, y);
             p.get(arm)[5] += z;
         }
+        // Tictim's Paraglider `ParaglidingArmPose`: both arms straight up, just short of
+        // vertical (`ARM_ROTATION = 2π − 2.9 rad`), no spread, palms over the head.
+        ArmPose::BothUp => {
+            const ARM_ROTATION: f32 = std::f32::consts::TAU - 2.9;
+            for arm in ["right_arm", "left_arm"] {
+                p.xrot(arm, ARM_ROTATION);
+                p.yrot(arm, 0.0);
+                p.zrot(arm, 0.0);
+            }
+        }
     }
 }
 /// Whether crouching humanoids take the 1.8.9 pose instead of vanilla's:
@@ -966,7 +976,11 @@ pub(super) fn humanoid(p: &mut Poses, s: &State, h: &Hum) {
     let hx = p.get("head")[3];
     let swing = s.swing;
     let swing_left = h.swing_right_arm.map_or(h.left_main, |right| !right);
-    if swing > 0.0 && h.weapon_swing {
+    // A `both_up` hold (a paraglider): the raised arms stay still, no attack swing.
+    let both_up = h.right == ArmPose::BothUp || h.left == ArmPose::BothUp;
+    if both_up && swing > 0.0 {
+        // nothing
+    } else if swing > 0.0 && h.weapon_swing {
         swing_weapon_down(p, swing, s.age, h.left_main);
     } else if swing > 0.0 {
         let mut body_y = (swing.sqrt() * PI * 2.0).msin() * 0.2;
@@ -1043,11 +1057,13 @@ pub(super) fn humanoid(p: &mut Poses, s: &State, h: &Hum) {
         p.get("left_arm")[1] += o.arm_y;
         p.get("right_arm")[1] += o.arm_y;
     }
-    // AnimationUtils.bobModelPart leaves an arm holding a spyglass still.
-    if h.right != ArmPose::Spyglass {
+    // AnimationUtils.bobModelPart leaves an arm holding a spyglass still; a `both_up`
+    // hold (a paraglider) keeps both raised arms still too.
+    let still_arms = h.right == ArmPose::BothUp || h.left == ArmPose::BothUp;
+    if h.right != ArmPose::Spyglass && !still_arms {
         bob(p, "right_arm", s.age, 1.0);
     }
-    if h.left != ArmPose::Spyglass {
+    if h.left != ArmPose::Spyglass && !still_arms {
         bob(p, "left_arm", s.age, -1.0);
     }
     if h.swim > 0.0 {

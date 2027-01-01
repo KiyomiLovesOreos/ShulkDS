@@ -36,25 +36,30 @@ impl ItemKey {
         let known =
             crate::parts::registration_membership(crate::parts::RegistrationKeyKind::Item, slot)
                 .unwrap_or_else(|| {
-                    (resolved_items()
-                        .get()
-                        .unwrap_or(&crate::parts::requested_keys().items))
-                    .id(slot)
-                    .is_some()
+                    let table = resolved_items()
+                        .read()
+                        .unwrap_or_else(|error| error.into_inner());
+                    match table.as_ref() {
+                        Some(names) => names.id(slot).is_some(),
+                        None => crate::parts::requested_keys().items.id(slot).is_some(),
+                    }
                 });
         known.then_some(Self(slot)).ok_or("unknown ItemKey slot")
     }
 }
 
 pub(crate) fn resolved_items()
--> &'static std::sync::OnceLock<horizon_mod_runtime::registry_keys::Names> {
-    static EMPTY: std::sync::OnceLock<horizon_mod_runtime::registry_keys::Names> =
-        std::sync::OnceLock::new();
-    crate::parts::installed().map_or(&EMPTY, |installed| &installed.resolved_items)
+-> &'static std::sync::RwLock<Option<&'static horizon_mod_runtime::registry_keys::Names>> {
+    static FALLBACK: std::sync::LazyLock<
+        std::sync::RwLock<Option<&'static horizon_mod_runtime::registry_keys::Names>>,
+    > = std::sync::LazyLock::new(|| std::sync::RwLock::new(None));
+    crate::parts::installed().map_or(&FALLBACK, |installed| &installed.resolved_items)
 }
 
 /// Complete the load-owned item table with all registry entries, preserving requested slots.
-/// Missing forward references are refused before publishing any keys.
+/// Missing forward references are refused before publishing any keys. A later load's item
+/// set replaces the earlier one: the menu resolves vanilla's items before a world's content
+/// mods load, and their items must still find their keys.
 pub fn resolve_items<'a>(
     ids: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), Vec<crate::parts::ItemKeyError>> {
@@ -64,7 +69,11 @@ pub fn resolve_items<'a>(
             mod_id,
             id: id.to_owned(),
         })?;
-    let _ = resolved_items().set(names);
+    // `item_id` hands out `&'static str` names from the table: each resolved table lives
+    // for the process, so a replaced one stays valid for readers still holding a name.
+    *resolved_items()
+        .write()
+        .unwrap_or_else(|error| error.into_inner()) = Some(Box::leak(Box::new(names)));
     Ok(())
 }
 
@@ -123,12 +132,20 @@ pub fn block_definitions() -> Option<&'static horizon_mod_runtime::block_definit
 
 /// Find an item in the completed registry without allocating at a hook boundary.
 pub fn item_key(id: &str) -> Option<ItemKey> {
-    Some(ItemKey(*resolved_items().get()?.slots.get(id)?))
+    let table = resolved_items()
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    let names: &'static horizon_mod_runtime::registry_keys::Names = *table.as_ref()?;
+    Some(ItemKey(*names.slots.get(id)?))
 }
 
 /// Resolve a typed identifier at a load boundary without formatting it as a string.
 pub fn item_key_by_identifier(id: &crate::Identifier) -> Option<ItemKey> {
-    Some(ItemKey(*resolved_items().get()?.identifiers.get(id)?))
+    let table = resolved_items()
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    let names: &'static horizon_mod_runtime::registry_keys::Names = *table.as_ref()?;
+    Some(ItemKey(*names.identifiers.get(id)?))
 }
 
 /// Entity types use the same requested-slot and immutable resolved-table lifecycle as items.
@@ -235,8 +252,11 @@ pub fn block_keys() -> Vec<BlockKey> {
 
 /// Every item key in vanilla's registry order, mod items after vanilla's.
 pub fn item_keys() -> Vec<ItemKey> {
-    resolved_items()
-        .get()
+    let table = resolved_items()
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    table
+        .as_ref()
         .map_or_else(Vec::new, |names| names.order.clone())
         .into_iter()
         .map(ItemKey)
@@ -598,10 +618,15 @@ pub fn block_id(key: BlockKey) -> Option<&'static str> {
 
 /// Canonical diagnostic name retained by an item registration slot.
 pub fn item_id(key: ItemKey) -> Option<&'static str> {
-    resolved_items()
-        .get()
-        .unwrap_or(&crate::parts::requested_keys().items)
-        .id(key.0)
+    let table = resolved_items()
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    // A replaced table is kept alive by `resolve_items` (its names are handed out as
+    // `&'static str`), so a name read from the current one stays valid.
+    match *table {
+        Some(names) => names.id(key.0),
+        None => crate::parts::requested_keys().items.id(key.0),
+    }
 }
 
 /// Find an effect by its full registry name in the completed registry, without allocating.

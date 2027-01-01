@@ -894,6 +894,40 @@ impl Game<'_> {
             _ => false,
         }
     }
+
+    /// Add velocity to the local player (smod `add_velocity`): finds the first loaded guest
+    /// (single player's own conn) and sends it a `ClientboundAddEntityMotion` impulse, which the
+    /// client adds to its own velocity (`handleAddEntityMotion`). The local singleplayer guest
+    /// has no server-side `motion` (its movement is predicted by the window), so
+    /// `native_player_motion`'s `SetEntityMotion` never found it.
+    pub(in crate::game) fn smod_add_player_velocity(&mut self, vx: f64, vy: f64, vz: f64) {
+        let conn = self.lan_acting.or_else(|| {
+            self.lan.as_ref().and_then(|h| {
+                h.hub.guests.iter().find(|g| g.placed && g.loaded).map(|g| g.conn)
+            })
+        });
+        if let Some(conn) = conn {
+            if let Some(host) = self.lan.as_mut() {
+                let _ = host.hub.update_guest(conn, |g| {
+                    if let Some(motion) = g.motion.as_deref_mut() {
+                        motion.velocity.x += vx;
+                        motion.velocity.y += vy;
+                        motion.velocity.z += vz;
+                    }
+                    g.send(&horizon_protocol::packets::play::Clientbound::AddEntityMotion(
+                        horizon_protocol::packets::play::AddEntityMotion {
+                            id: g.entity_id,
+                            impulse: [vx, vy, vz],
+                        },
+                    ));
+                });
+            }
+        } else if let Some(p) = self.player.as_mut() {
+            p.velocity.x += vx;
+            p.velocity.y += vy;
+            p.velocity.z += vz;
+        }
+    }
     /// Sets a server player's or guest's sneaking (the shift-key state the crouching pose
     /// follows), as Paper's `Player#setSneaking`. False for a stale or unavailable player and
     /// for an entity that is not a player.

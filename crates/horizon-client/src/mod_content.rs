@@ -1951,12 +1951,14 @@ impl<'a> Plan<'a> {
                     (items.iter()).any(|i| i.rename.to == id && i.shrink_after_ticks.is_some());
                 tab_stack_error(components.as_ref(), timed)
             };
-            if let Some(e) = error(&tab.icon, &tab.icon_components) {
-                tab_warnings.push(format!(
-                    "mod {owner}: creative tab {}: icon {} shown without its components: {e}",
-                    tab.id, tab.icon
-                ));
-                tab.icon_components = None;
+            if tab.target.is_none() {
+                if let Some(e) = error(&tab.icon, &tab.icon_components) {
+                    tab_warnings.push(format!(
+                        "mod {owner}: creative tab {}: icon {} shown without its components: {e}",
+                        tab.id, tab.icon
+                    ));
+                    tab.icon_components = None;
+                }
             }
             let mut index = 0;
             tab.items.retain(|item| {
@@ -2868,8 +2870,36 @@ impl<'a> Plan<'a> {
         // Blocks' items are among `items` already.
         let new: Vec<&str> = self.items.iter().map(|i| i.rename.to.as_str()).collect();
         let known = |id: &str| new.contains(&id) || self.vanilla_items.contains(id);
-        for (i, tab) in self.tabs.iter().enumerate() {
-            let slot = i % 10;
+        let mut custom_index = 0usize;
+        for tab in &self.tabs {
+            // A targeted tab's stacks join that existing tab's list; it adds no button.
+            if let Some(target) = &tab.target {
+                let items: Vec<J> = tab
+                    .items
+                    .iter()
+                    .filter(|item| known(&item.id))
+                    .map(|item| stack_entry(&item.id, item.components.as_ref()))
+                    .collect();
+                if items.is_empty() {
+                    continue;
+                }
+                let row = tabs.iter_mut().find(|row| {
+                    row.get("id").and_then(J::as_str) == Some(target.as_str())
+                });
+                match row {
+                    Some(row) => {
+                        if let Some(J::Arr(list)) = row.get_mut("items") {
+                            list.extend(items);
+                        }
+                    }
+                    None => log::warn!(
+                        "creative tab {}: target {target} is not a tab this game has; its items stay in Search",
+                        tab.id
+                    ),
+                }
+                continue;
+            }
+            let slot = custom_index % 10;
             let mut row = J::Obj(Vec::new());
             row.set("id", J::Str(tab.id.clone()));
             row.set("type", J::Str("CATEGORY".into()));
@@ -2878,7 +2908,8 @@ impl<'a> Plan<'a> {
                 J::Str(if slot < 5 { "TOP" } else { "BOTTOM" }.into()),
             );
             row.set("column", J::Num((slot % 5).into()));
-            row.set("page", J::Num((1 + i / 10).into()));
+            row.set("page", J::Num((1 + custom_index / 10).into()));
+            custom_index += 1;
             row.set("title", J::Str(tab.title.clone()));
             row.set("icon", stack_entry(&tab.icon, tab.icon_components.as_ref()));
             row.set("visible", J::Bool(true));

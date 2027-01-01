@@ -308,8 +308,56 @@ impl Game<'_> {
         // Combat feel Legacy: a sword is held up while use is held, as 1.8.9's block looked.
         // Only the picture changes: the clicks and what they send stay 26.3's.
         let legacy_block = self.legacy_sword_blocking(items[0].as_ref(), items[1].as_ref());
+        // A `both_up` item (a paraglider) in either hand: draw both arms raised straight
+        // up from the bottom corners and hide every held item in first person (the
+        // off-hand's item would otherwise sit in the left corner and sway).
+        let both_up_idx = items.iter().position(|item| {
+            item.as_ref().is_some_and(|stack| {
+                self.items()
+                    .get(&stack.item)
+                    .and_then(|info| info.arm_pose)
+                    == Some(horizon_core::arm_pose::ArmPose::BothUp)
+            })
+        });
+        if let Some(hold_idx) = both_up_idx
+            && !self.own_invisible()
+        {
+            let scale = items[hold_idx].as_ref().map_or(1.0, |stack| {
+                self.pack
+                    .item_renderer
+                    .models
+                    .swap_animation_scale(&horizon_client::item_render::stack_view_shared(stack))
+            });
+            let inverse_height =
+                horizon_client::first_person::equip_displacement(heights[hold_idx], scale);
+            // Hands stay put while the glider is held: the view rotation without the
+            // hand sway (`sway.to_world` turns the hands with the walk/turn lag).
+            let view_only =
+                horizon_client_render::camera::view_matrix(self.view.y_rot, self.view.x_rot)
+                    .inverse();
+            for arm_left in [false, true] {
+                let f = if arm_left { -1.0 } else { 1.0 };
+                let base = horizon_client::first_person::player_arm_pose(
+                    arm_left,
+                    inverse_height,
+                    0.0,
+                );
+                // From the bottom corners straight up: turn the arm's own axis (local
+                // +Y runs shoulder to fist) to view up, then stand the fist near the top
+                // of the screen on the corner's side.
+                let axis = base.transform_vector3(glam::Vec3::Y).normalize();
+                let arc = glam::Quat::from_rotation_arc(axis, glam::Vec3::new(0.0, 1.0, 0.0));
+                let rotated = glam::Mat4::from_quat(arc) * base;
+                let fist = rotated.transform_point3(glam::Vec3::new(0.0, 0.75, 0.0));
+                let target = glam::Vec3::new(f * 0.52, 0.05, -0.70);
+                let arm_m = view_only * glam::Mat4::from_translation(target - fist) * rotated;
+                runs.push((out.len() as u32, 0));
+                self.mark_hand_material(out.len(), None);
+                self.first_person_arm(arm_left, arm_m, packed, a, &mut out);
+            }
+        }
         for (i, (hand, item)) in Hand::BOTH.into_iter().zip(items).enumerate() {
-            if !shown[i] {
+            if !shown[i] || both_up_idx.is_some() {
                 continue;
             }
             let scale = item.as_ref().map_or(1.0, |stack| {

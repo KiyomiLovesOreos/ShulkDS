@@ -1095,6 +1095,7 @@ fn creative_tabs_keep_vanilla_items_missing_from_search() {
         .into(),
         before: None,
         after: None,
+        target: None,
     };
     let plan = Plan {
         blocks: Vec::new(),
@@ -1242,6 +1243,7 @@ fn creative_tab_item_variants_emit_component_stacks() {
         ],
         before: None,
         after: None,
+        target: None,
     };
     let plan = Plan {
         blocks: Vec::new(),

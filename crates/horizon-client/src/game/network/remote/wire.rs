@@ -160,9 +160,14 @@ impl Game<'_> {
     }
     pub(super) fn item_id_body(&self, name: &str) -> i32 {
         let r = self.remote.as_ref().expect("remote");
-        r.builtin
-            .get("minecraft:item")
-            .and_then(|i| i.id(name))
+        if let Some(id) = r.builtin.get("minecraft:item").and_then(|i| i.id(name)) {
+            return id;
+        }
+        // Mod items live in the dynamic registry; their full ID is base + dynamic index.
+        let base = r.builtin.get("minecraft:item").map_or(0, |i| i.names.len() as i32);
+        r.registries
+            .id("minecraft:item", name)
+            .map(|idx| base + idx)
             .unwrap_or(0)
     }
     /// A stack from the server, decoded as the saved and command item NBT

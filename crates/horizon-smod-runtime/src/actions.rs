@@ -14,9 +14,18 @@ pub struct SmodContext {
     pub player_max_health: f32,
     pub player_food: i32,
     pub player_sneaking: bool,
+    pub player_on_ground: bool,
     pub creative: bool,
     pub held_item: Option<String>,
+    pub offheld_item: Option<String>,
+    pub held_enchantments: Vec<(String, u8)>,
+    pub offheld_enchantments: Vec<(String, u8)>,
     pub held_count: u8,
+    pub player_velocity: [f64; 3],
+    pub player_jumping: bool,
+    /// The acting player's input flags (forward 1, backward 2, left 4, right 8,
+    /// jump 16, shift 32, sprint 64), as the server last heard from the client.
+    pub player_input: u8,
     pub dimension: String,
     pub biome: String,
     pub world_name: String,
@@ -27,6 +36,8 @@ pub struct SmodContext {
 
 /// Optional read-only block lookup callback supplied while dispatching an event.
 pub type BlockReader<'a> = &'a dyn Fn(i32, i32, i32) -> String;
+/// Optional read-only block state property lookup (`lit` on a campfire, ...).
+pub type BlockPropertyReader<'a> = &'a dyn Fn(i32, i32, i32, &str) -> Option<String>;
 
 /// Events dispatched by the game to loaded `.smod` Lua scripts and Wasm modules.
 #[derive(Clone, Debug)]
@@ -102,6 +113,16 @@ pub enum SmodAction {
         #[serde(default = "default_one")]
         count: u8,
     },
+    /// Wear the acting hand's stack through ordinary durability (`ItemStack.hurtAndBreak`:
+    /// Unbreaking chances, break handling, Mending stays the engine's own repair).
+    DamageHeld {
+        #[serde(default = "default_one")]
+        amount: u8,
+        #[serde(default)]
+        offhand: bool,
+    },
+    /// Clear the acting player's fall distance (`fallDistance = 0`), as landing softly would.
+    ResetFallDistance,
     PlaySound {
         sound: String,
         #[serde(default = "default_f32_one")]

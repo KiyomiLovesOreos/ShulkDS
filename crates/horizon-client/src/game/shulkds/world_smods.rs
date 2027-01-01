@@ -182,6 +182,9 @@ impl Game<'_> {
         let vanilla = self.vanilla_root();
         let enabled = self.applied_mods();
         self.mods.select_with_smods(&game_dir, &enabled, smods);
+        // The integrated server is spawned from cloned options: its ModsState must select the
+        // same world smods, or its world-open tables rebuild a vanilla content root.
+        self.options.mods = self.mods.clone();
 
         let new_root = mods::content_root(&vanilla, &self.mods)?;
         self.options.resources = new_root.prepared().to_path_buf();

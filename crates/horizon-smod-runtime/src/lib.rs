@@ -10,7 +10,7 @@ pub mod storage;
 pub mod ui;
 pub mod wasm_vm;
 
-pub use actions::{BlockReader, SmodAction, SmodContext, SmodEvent};
+pub use actions::{BlockPropertyReader, BlockReader, SmodAction, SmodContext, SmodEvent};
 pub use storage::ModStorage;
 pub use ui::{
     BottomTabDef, ControllerActionDef, DeclarativeUiFile, HudAnchor, HudOverlayDef, HudWidget,
@@ -181,7 +181,7 @@ impl SmodRuntime {
             }
         }
 
-        let (_, actions) = self.dispatch(&SmodEvent::Load, &SmodContext::default(), None);
+        let (_, actions) = self.dispatch(&SmodEvent::Load, &SmodContext::default(), None, None);
         actions
     }
 
@@ -198,6 +198,7 @@ impl SmodRuntime {
         event: &SmodEvent<'_>,
         ctx: &SmodContext,
         blocks: Option<BlockReader<'_>>,
+        properties: Option<BlockPropertyReader<'_>>,
     ) -> (bool, Vec<SmodAction>) {
         if self.lua_vms.is_empty() && self.wasm_vms.is_empty() {
             return (false, Vec::new());
@@ -206,7 +207,7 @@ impl SmodRuntime {
         let mut all_actions = Vec::new();
 
         for vm in &mut self.lua_vms {
-            match vm.dispatch(event, ctx, &mut self.ui, blocks) {
+            match vm.dispatch(event, ctx, &mut self.ui, blocks, properties) {
                 Ok((h, actions)) => {
                     handled |= h;
                     all_actions.extend(actions);
@@ -217,7 +218,7 @@ impl SmodRuntime {
             }
         }
         for vm in &mut self.wasm_vms {
-            match vm.dispatch(event, ctx, &mut self.ui, blocks) {
+            match vm.dispatch(event, ctx, &mut self.ui, blocks, properties) {
                 Ok((h, actions)) => {
                     handled |= h;
                     all_actions.extend(actions);
@@ -442,7 +443,7 @@ mod tests {
         .unwrap();
         let mut ui = UiRegistry::default();
         let err = vm
-            .dispatch(&SmodEvent::Tick { tick: 1 }, &SmodContext::default(), &mut ui, None)
+            .dispatch(&SmodEvent::Tick { tick: 1 }, &SmodContext::default(), &mut ui, None, None)
             .unwrap_err();
         assert!(err.contains("instruction budget"), "{err}");
     }
@@ -505,6 +506,7 @@ mod tests {
             },
             &ctx,
             None,
+            None,
         );
         assert!(actions.iter().any(|a| matches!(a, SmodAction::ChatMessage { text } if text == "Cast #1")));
         assert!(actions.iter().any(|a| matches!(a, SmodAction::Rumble { duration_ms: 120, .. })));
@@ -516,6 +518,7 @@ mod tests {
                 value: None,
             },
             &ctx,
+            None,
             None,
         );
         assert!(!handled || ui_actions.len() == 1);
@@ -537,6 +540,7 @@ mod tests {
                 sneaking: false,
             },
             &ctx,
+            None,
             None,
         );
         assert!(actions2.iter().any(|a| matches!(a, SmodAction::ChatMessage { text } if text == "Cast #2")));
@@ -581,6 +585,6 @@ mod tests {
             .any(|a| matches!(a, SmodAction::Rumble { duration_ms: 80, .. })));
 
         // Infinite loop in smod_on_tick must trap cleanly via fuel budget without hanging!
-        let (_, _) = rt.dispatch(&SmodEvent::Tick { tick: 1 }, &SmodContext::default(), None);
+        let (_, _) = rt.dispatch(&SmodEvent::Tick { tick: 1 }, &SmodContext::default(), None, None);
     }
 }

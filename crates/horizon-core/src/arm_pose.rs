@@ -22,6 +22,8 @@ pub enum ArmPose {
     Spear,
     /// A brush being used (`HumanoidModel.ArmPose.BRUSH`).
     Brush,
+    /// Both arms raised above horizontal and spread: a held glider, a paraglider, etc.
+    BothUp,
     /// A client registration resolved before animation. Rotations are IEEE bits;
     /// non-finite components preserve the base model angle.
     #[serde(skip)]

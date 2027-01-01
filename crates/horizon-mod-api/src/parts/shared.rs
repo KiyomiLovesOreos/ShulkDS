@@ -326,7 +326,7 @@ pub(crate) fn install_registrar(
             .into_inner(),
         effects: registrar.effects,
         fluids: OnceLock::new(),
-        resolved_items: OnceLock::new(),
+        resolved_items: std::sync::RwLock::new(None),
         resolved_entity_types: OnceLock::new(),
         resolved_menus: std::sync::RwLock::new(None),
         resolved_game_events: OnceLock::new(),

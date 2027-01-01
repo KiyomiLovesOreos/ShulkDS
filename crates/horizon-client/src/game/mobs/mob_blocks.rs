@@ -516,6 +516,13 @@ impl Game<'_> {
             let Some(item) = mob.extra.slot_stack(slot).map(|s| &s.item) else {
                 continue;
             };
+            // A `both_up` hold (a paraglider) in the other hand raises both arms around
+            // it: this hand's item is hidden instead of hanging in a raised fist.
+            if mob.extra.held_arm_pose[usize::from(!off_hand)]
+                == Some(horizon_core::arm_pose::ArmPose::BothUp)
+            {
+                continue;
+            }
             let stock_hand = if off_hand {
                 mod_api::Hand::Off
             } else {

@@ -535,7 +535,7 @@ slot_keys!(registries;
         crate::parts::resolved_fluids().get()?.identifiers.get(id).copied()
     };
     ItemKey => as_item_key, "item", |id: &crate::Identifier| {
-        crate::content::registry_keys::resolved_items().get()?.identifiers.get(id).copied()
+        crate::content::registry_keys::resolved_items().read().ok()?.as_ref()?.identifiers.get(id).copied()
     };
     MenuKey => as_menu_key, "menu", |id: &crate::Identifier| {
         crate::content::registry_keys::resolved_menus().read().ok()?.as_ref()?.identifiers.get(id).copied()

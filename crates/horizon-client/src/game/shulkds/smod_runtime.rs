@@ -286,6 +286,21 @@ impl Game<'_> {
             None => ([0.0; 3], 20.0, 20.0, 20),
         };
         let held = self.held();
+        // In single-player, as_guest swaps self.inventory with the (initially-empty) guest copy,
+        // putting the real inventory into g.inventory. Fall back to that when self.held() is None.
+        let held_fallback_stack: Option<horizon_client::items::ItemStack>;
+        let held = if held.is_none() {
+            held_fallback_stack = self
+                .lan
+                .as_ref()
+                .and_then(|h| h.hub.guests.iter().find(|g| g.placed && g.loaded))
+                .and_then(|g| g.inventory.get(g.selected).and_then(Option::as_ref))
+                .cloned();
+            held_fallback_stack.as_ref()
+        } else {
+            held_fallback_stack = None;
+            held
+        };
         let dimension = match &self.dim {
             Dim::Overworld => "minecraft:overworld".to_owned(),
             Dim::Nether => "minecraft:the_nether".to_owned(),
@@ -298,6 +313,32 @@ impl Game<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .unwrap_or_default();
+        let off_stack: Option<horizon_client::items::ItemStack> = self.offhand.clone().or_else(|| {
+            self.lan
+                .as_ref()
+                .and_then(|h| h.hub.guests.iter().find(|g| g.placed && g.loaded))
+                .and_then(|g| g.offhand.clone())
+        });
+        let enchantments_of = |stack: Option<&horizon_client::items::ItemStack>| -> Vec<(String, u8)> {
+            stack
+                .map(|s| {
+                    s.enchantments()
+                        .iter()
+                        .map(|(id, level)| {
+                            (id.to_string(), (*level).min(u32::from(u8::MAX)) as u8)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        // The acting player's input flags: a LAN/integrated guest's from its last input
+        // packet (the window's own keys are empty on the server side).
+        let guest_input: Option<u8> = self.lan.as_ref().and_then(|h| {
+            self.lan_acting
+                .and_then(|conn| h.hub.guests.iter().find(|g| g.conn == conn))
+                .or_else(|| h.hub.guests.iter().find(|g| g.placed && g.loaded))
+                .map(|g| g.input)
+        });
         SmodContext {
             player_pos: pos,
             player_yaw: self.yaw,
@@ -306,9 +347,30 @@ impl Game<'_> {
             player_max_health: max_health,
             player_food: food,
             player_sneaking: self.keys.held(Mapping::Sneak),
+            player_on_ground: self.player.as_ref().map_or(true, |p| p.ground.on_ground),
             creative: self.creative,
             held_item: held.map(|s| s.item.to_string()),
+            offheld_item: off_stack.as_ref().map(|s| s.item.to_string()),
+            held_enchantments: enchantments_of(held),
+            offheld_enchantments: enchantments_of(off_stack.as_ref()),
             held_count: held.map_or(0, |s| s.count.min(u32::from(u8::MAX)) as u8),
+            player_velocity: self
+                .player
+                .as_ref()
+                .map_or([0.0; 3], |p| [p.velocity.x, p.velocity.y, p.velocity.z]),
+            player_jumping: guest_input.map_or_else(
+                || self.keys.held(Mapping::Jump),
+                |input| input & 16 != 0,
+            ),
+            player_input: guest_input.unwrap_or_else(|| {
+                let keys = &self.keys;
+                (u8::from(keys.held(Mapping::Forward)))
+                    | (u8::from(keys.held(Mapping::Back)) << 1)
+                    | (u8::from(keys.held(Mapping::Left)) << 2)
+                    | (u8::from(keys.held(Mapping::Right)) << 3)
+                    | (u8::from(keys.held(Mapping::Jump)) << 4)
+                    | (u8::from(keys.held(Mapping::Sneak)) << 5)
+            }),
             dimension,
             biome: String::new(),
             world_name,
@@ -328,6 +390,14 @@ impl Game<'_> {
                 let state = self.world.block(x, y, z);
                 self.res.facts().get(state).name.to_string()
             };
+            let prop_reader = |x: i32, y: i32, z: i32, key: &str| -> Option<String> {
+                let state = self.world.block(x, y, z);
+                self.pack
+                    .assets
+                    .registry
+                    .state(state)
+                    .and_then(|s| s.properties.get(key).cloned())
+            };
             let mut rt = host()
                 .runtime
                 .lock()
@@ -335,7 +405,8 @@ impl Game<'_> {
             if !rt.has_code_mods() && rt.ui.is_empty() {
                 return false;
             }
-            let (handled, actions) = rt.dispatch(event, &ctx, Some(&reader));
+            let (handled, actions) =
+                rt.dispatch(event, &ctx, Some(&reader), Some(&prop_reader));
             let snap = rt.ui.clone();
             (handled, actions, snap)
         };
@@ -636,6 +707,23 @@ impl Game<'_> {
                         }
                     }
                 }
+                SmodAction::DamageHeld { amount, offhand } => {
+                    if !self.creative && amount > 0 {
+                        let prev = self.hand;
+                        self.hand = if offhand {
+                            mod_api::Hand::Off
+                        } else {
+                            mod_api::Hand::Main
+                        };
+                        self.damage_held(u32::from(amount));
+                        self.hand = prev;
+                    }
+                }
+                SmodAction::ResetFallDistance => {
+                    if let Some(p) = self.player.as_mut() {
+                        p.fall_distance = 0.0;
+                    }
+                }
                 SmodAction::PlaySound {
                     sound,
                     volume,
@@ -670,11 +758,7 @@ impl Game<'_> {
                     section_steps::teleport_player(self, Vec3::new(x, y, z));
                 }
                 SmodAction::AddPlayerVelocity { vx, vy, vz } => {
-                    if let Some(p) = self.player.as_mut() {
-                        p.velocity.x += vx;
-                        p.velocity.y += vy;
-                        p.velocity.z += vz;
-                    }
+                    self.smod_add_player_velocity(vx, vy, vz);
                 }
                 SmodAction::HealPlayer { amount } => {
                     if let Some(p) = self.player.as_mut() {

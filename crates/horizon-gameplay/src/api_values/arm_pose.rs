@@ -34,7 +34,8 @@ poses!(
     TootHorn,
     Spyglass,
     Spear,
-    Brush
+    Brush,
+    BothUp
 );
 
 #[cfg(test)]

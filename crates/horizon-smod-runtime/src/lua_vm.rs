@@ -7,7 +7,7 @@
 //!   preventing infinite loops from freezing the game loop.
 
 use crate::{
-    actions::{BlockReader, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent},
+    actions::{BlockPropertyReader, BlockReader, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent},
     storage::ModStorage,
     ui::{
         BottomTabDef, ControllerActionDef, HudOverlayDef, ModScreenDef, RadialEntryDef, UiRegistry,
@@ -31,6 +31,7 @@ struct CallBridge {
     storage: ModStorage,
     ui: UiRegistry,
     block_lookup: Option<*const dyn Fn(i32, i32, i32) -> String>,
+    property_lookup: Option<*const dyn Fn(i32, i32, i32, &str) -> Option<String>>,
 }
 
 // SAFETY: `block_lookup` is only set synchronously inside `LuaModVm::dispatch` while
@@ -52,6 +53,12 @@ impl CallBridge {
         } else {
             "minecraft:air".to_owned()
         }
+    }
+
+    fn read_block_property(&self, x: i32, y: i32, z: i32, key: &str) -> Option<String> {
+        let ptr = self.property_lookup?;
+        // SAFETY: as `read_block`.
+        unsafe { (*ptr)(x, y, z, key) }
     }
 }
 
@@ -106,6 +113,7 @@ impl LuaModVm {
             storage,
             ui: UiRegistry::default(),
             block_lookup: None,
+            property_lookup: None,
         }));
         let handlers: Arc<Mutex<HashMap<String, Vec<RegistryKey>>>> =
             Arc::new(Mutex::new(HashMap::new()));
@@ -136,6 +144,7 @@ impl LuaModVm {
         ctx: &SmodContext,
         ui: &mut UiRegistry,
         blocks: Option<BlockReader<'_>>,
+        properties: Option<BlockPropertyReader<'_>>,
     ) -> Result<(bool, Vec<SmodAction>), String> {
         let event_name = match event {
             SmodEvent::Load => "load",
@@ -184,6 +193,15 @@ impl LuaModVm {
                     >(f as *const _)
                 }
             });
+            b.property_lookup = properties.map(|f| {
+                // SAFETY: as `block_lookup`.
+                unsafe {
+                    std::mem::transmute::<
+                        *const (dyn Fn(i32, i32, i32, &str) -> Option<String> + '_),
+                        *const (dyn Fn(i32, i32, i32, &str) -> Option<String> + 'static),
+                    >(f as *const _)
+                }
+            });
         }
 
         let mut handled = false;
@@ -218,6 +236,7 @@ impl LuaModVm {
         let actions = {
             let mut b = self.bridge.lock().unwrap_or_else(PoisonError::into_inner);
             b.block_lookup = None;
+            b.property_lookup = None;
             std::mem::swap(&mut b.ui, ui);
             std::mem::take(&mut b.actions)
         };
@@ -431,8 +450,118 @@ fn install_shulk_api(
         let b = Arc::clone(bridge);
         player
             .set(
+                "velocity",
+                lua.create_function(move |lua, ()| {
+                    let v = b.lock().unwrap_or_else(PoisonError::into_inner).ctx.player_velocity;
+                    let tbl = lua.create_table()?;
+                    tbl.set("x", v[0])?;
+                    tbl.set("y", v[1])?;
+                    tbl.set("z", v[2])?;
+                    Ok(tbl)
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "yaw",
+                lua.create_function(move |_, ()| {
+                    Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.player_yaw)
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "is_jumping",
+                lua.create_function(move |_, ()| {
+                    Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.player_jumping)
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "input",
+                lua.create_function(move |_, ()| {
+                    Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.player_input)
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "enchantment",
+                lua.create_function(move |_, (id, hand): (String, Option<String>)| {
+                    let offhand = matches!(hand.as_deref(), Some("off" | "offhand"));
+                    let b = b.lock().unwrap_or_else(PoisonError::into_inner);
+                    let list = if offhand {
+                        &b.ctx.offheld_enchantments
+                    } else {
+                        &b.ctx.held_enchantments
+                    };
+                    Ok(list
+                        .iter()
+                        .find(|(name, _)| name == &id)
+                        .map_or(0, |(_, level)| *level))
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "reset_fall_distance",
+                lua.create_function(move |_, ()| {
+                    b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_action(SmodAction::ResetFallDistance);
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "offheld",
+                lua.create_function(move |_, ()| Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.offheld_item.clone()))
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
                 "is_sneaking",
                 lua.create_function(move |_, ()| Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.player_sneaking))
+                    .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
+                "is_on_ground",
+                lua.create_function(move |_, ()| Ok(b.lock().unwrap_or_else(PoisonError::into_inner).ctx.player_on_ground))
                     .map_err(|e| e.to_string())?,
             )
             .map_err(|e| e.to_string())?;
@@ -537,6 +666,23 @@ fn install_shulk_api(
         let b = Arc::clone(bridge);
         player
             .set(
+                "damage_held",
+                lua.create_function(move |_, (amount, hand): (Option<u8>, Option<String>)| {
+                    let offhand = matches!(hand.as_deref(), Some("off" | "offhand"));
+                    b.lock().unwrap_or_else(PoisonError::into_inner).push_action(SmodAction::DamageHeld {
+                        amount: amount.unwrap_or(1).max(1),
+                        offhand,
+                    });
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
                 "give_effect",
                 lua.create_function(
                     move |_, (effect, ticks, amplifier): (String, u32, Option<u8>)| {
@@ -603,6 +749,20 @@ fn install_shulk_api(
                 "get_block",
                 lua.create_function(move |_, (x, y, z): (i32, i32, i32)| {
                     Ok(b.lock().unwrap_or_else(PoisonError::into_inner).read_block(x, y, z))
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        world
+            .set(
+                "get_block_property",
+                lua.create_function(move |_, (x, y, z, key): (i32, i32, i32, String)| {
+                    Ok(b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .read_block_property(x, y, z, &key))
                 })
                 .map_err(|e| e.to_string())?,
             )

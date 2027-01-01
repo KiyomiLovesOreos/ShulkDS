@@ -856,11 +856,15 @@ pub enum GrowingPlantDirection {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreativeTabFile {
-    title: String,
-    icon: CreativeTabIconFile,
+    title: Option<String>,
+    icon: Option<CreativeTabIconFile>,
     items: Vec<CreativeTabIconFile>,
     before: Option<String>,
     after: Option<String>,
+    /// An existing tab id (`minecraft:tools_and_utilities`) whose tab the items join
+    /// instead of a new tab of the mod's own. The file then takes only `target` and
+    /// `items`.
+    target: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1103,6 +1107,9 @@ pub struct CreativeTab {
     pub before: Option<String>,
     /// An optional custom tab this one follows.
     pub after: Option<String>,
+    /// An existing tab (`minecraft:tools_and_utilities`) the items join instead of one
+    /// of the mod's own; `title` and `icon` are empty then and the tab adds no button.
+    pub target: Option<String>,
 }
 
 /// Orders custom tabs by their declared constraints. Unavailable anchors in
@@ -2292,8 +2299,44 @@ impl Content {
                     "{name}: expected a valid creative tab id (namespace:path)"
                 ));
             }
-            let (icon, icon_components) =
-                creative_tab_entry(&name, file.icon, CreativeTabSlot::Icon)?;
+            let targeted = file.target.as_ref().map(|target| {
+                if !namespaced_id(target) {
+                    return Err(format!(
+                        "{name}: target must be an existing tab id (namespace:path)"
+                    ));
+                }
+                for (field, set) in [
+                    ("title", file.title.is_some()),
+                    ("icon", file.icon.is_some()),
+                    ("before", file.before.is_some()),
+                    ("after", file.after.is_some()),
+                ] {
+                    if set {
+                        return Err(format!(
+                            "{name}: a targeted creative_tab takes only target and items (no {field})"
+                        ));
+                    }
+                }
+                Ok(target.clone())
+            }).transpose()?;
+            let icon_file = if targeted.is_some() {
+                None
+            } else {
+                Some(
+                    file.icon
+                        .ok_or_else(|| format!("{name}: icon is required without target"))?,
+                )
+            };
+            let title = if targeted.is_some() {
+                String::new()
+            } else {
+                file.title
+                    .ok_or_else(|| format!("{name}: title is required without target"))?
+            };
+            let (icon, icon_components) = match icon_file {
+                Some(icon) => creative_tab_entry(&name, icon, CreativeTabSlot::Icon)?,
+                None => (String::new(), None),
+            };
             let mut items = Vec::with_capacity(file.items.len());
             for (index, entry) in file.items.into_iter().enumerate() {
                 let (id, components) =
@@ -2311,12 +2354,13 @@ impl Content {
             }
             self.creative_tabs.push(CreativeTab {
                 id: tab,
-                title: file.title,
+                title,
                 icon,
                 icon_components,
                 items,
                 before: file.before,
                 after: file.after,
+                target: targeted,
             });
         }
         if self
@@ -5395,6 +5439,7 @@ capabilities = ["registries"]
                 ],
                 before: None,
                 after: None,
+                target: None,
             }]
         );
         let e = tab(r#"{"title": "Gems", "icon": "ruby", "items": []}"#).unwrap_err();

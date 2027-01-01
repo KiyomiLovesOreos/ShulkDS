@@ -33,7 +33,10 @@ pub(crate) struct Installed {
     pub(crate) effects: OnceLock<horizon_mod_runtime::registry_keys::Effects>,
     pub(crate) resolved_block_entity_types: OnceLock<horizon_mod_runtime::registry_keys::Names>,
     pub(crate) fluids: OnceLock<horizon_mod_runtime::registry_keys::Names>,
-    pub(crate) resolved_items: OnceLock<horizon_mod_runtime::registry_keys::Names>,
+    /// The registry's item entries, swapped when a load resolves a different item set
+    /// (a world with content mods after the menu's vanilla load).
+    pub(crate) resolved_items:
+        std::sync::RwLock<Option<&'static horizon_mod_runtime::registry_keys::Names>>,
     pub(crate) resolved_game_events: OnceLock<horizon_mod_runtime::registry_keys::Names>,
     pub(crate) resolved_entity_types: OnceLock<horizon_mod_runtime::registry_keys::Names>,
     pub(crate) resolved_menus: std::sync::RwLock<Option<horizon_mod_runtime::registry_keys::Names>>,

@@ -1567,8 +1567,12 @@ impl Game<'_> {
         net: NetConfig,
         config: HubConfig,
     ) -> Result<()> {
+        // The content-mod root (vanilla with the active mods' items and data), not the
+        // window's `options.resources`: the server's copy of the options can still name the
+        // vanilla root, which leaves mod items out of the hub's registries.
+        let content_root = self.res.core.item_data.root().to_path_buf();
         let mut sync = sync::sync_data(
-            &self.options.resources,
+            &content_root,
             &self.res.core.item_data,
             &self.pack_files(),
         )?;
@@ -1587,13 +1591,13 @@ impl Game<'_> {
             // Feature flags and biomes belong to this world, not to the cached
             // resources or the next world opened.
             let mut world_sync = SyncData::load_over(
-                &self.options.resources,
+                &content_root,
                 &self.pack_files(),
                 packed.as_deref(),
                 &sync,
                 self.res.item_defaults(),
                 sync::server_sources(
-                    &self.options.resources,
+                    &content_root,
                     &self.res.core.item_data,
                     &self.pack_files(),
                 )?

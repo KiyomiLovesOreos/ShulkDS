@@ -6779,7 +6779,7 @@ impl Game<'_> {
         let sync_step = startup::step("open.sync_data");
         // Keep the no-pack preload; a world's packs replace it atomically (reloads keep sync).
         lan::sync::open_world_sync_data(
-            &self.options.resources,
+            self.res.core.item_data.root(),
             &self.res.core.item_data,
             &pack_files(&self.world_tables),
             &self.health_resources.damage,
