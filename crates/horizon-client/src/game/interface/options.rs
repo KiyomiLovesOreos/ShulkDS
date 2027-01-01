@@ -753,12 +753,16 @@ impl Game<'_> {
                 }
                 Event::OpenShaderPackFolder => self.open_game_folder(&Self::shader_packs_dir()),
                 Event::NativeSettings(i) => self.native_settings_refresh(i),
-                Event::SmodConfigAction { mod_id, action } => {
+                Event::SmodConfigAction {
+                    mod_id,
+                    action,
+                    value,
+                } => {
                     self.smod_emit_client_event(
                         crate::game::smod_runtime::OwnedSmodEvent::UiAction {
                             mod_id,
                             action,
-                            value: None,
+                            value,
                         },
                     );
                     self.refresh_smod_configs();

@@ -15,6 +15,8 @@ pub struct SmodContext {
     pub player_food: i32,
     pub player_sneaking: bool,
     pub player_on_ground: bool,
+    /// True while the player is elytra-flying (`fall_flying`).
+    pub player_fall_flying: bool,
     pub creative: bool,
     pub held_item: Option<String>,
     pub offheld_item: Option<String>,
@@ -48,6 +50,9 @@ pub struct SmodContext {
     pub target_max_health: Option<f32>,
     /// The targeted block state's properties (`facing`, `lit`, `age`, ...).
     pub target_properties: Vec<(String, String)>,
+    /// Ids of every `.smod` loaded for this client/world (`shulk.mods.has` / `shulk.mods.list`).
+    #[serde(default)]
+    pub loaded_mods: Vec<String>,
 }
 
 /// Optional read-only block lookup callback supplied while dispatching an event.
@@ -194,6 +199,38 @@ pub enum SmodAction {
     },
     /// The built-in first-person body (First Person Model): the own model in first person.
     SetFirstPersonBody(FirstPersonBodyOptions),
+    /// Do a Barrel Roll flight controls: banked turns and the rolling camera while gliding.
+    SetBarrelRoll(BarrelRollOptions),
+}
+
+/// Options for `shulk.render.set_barrel_roll`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BarrelRollOptions {
+    /// Enable the flight controls + camera bank while gliding.
+    #[serde(default)]
+    pub enabled: bool,
+    /// Invert mouse Y in flight.
+    #[serde(default)]
+    pub invert_y: bool,
+    /// Mouse sensitivity multiplier for flight turning (1 = vanilla look speed).
+    #[serde(default = "default_turn_scale")]
+    pub turn_scale: f32,
+    /// How much the world banks per degree turned.
+    #[serde(default = "default_bank_strength")]
+    pub bank_strength: f32,
+    /// Largest bank allowed, degrees.
+    #[serde(default = "default_max_bank")]
+    pub max_bank: f32,
+}
+
+fn default_turn_scale() -> f32 {
+    0.5
+}
+fn default_bank_strength() -> f32 {
+    1.0
+}
+fn default_max_bank() -> f32 {
+    360.0
 }
 
 /// Options for `shulk.render.set_first_person_body`.

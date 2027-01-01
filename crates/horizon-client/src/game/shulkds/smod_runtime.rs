@@ -146,6 +146,24 @@ pub(in crate::game) fn smod_config_pages() -> std::collections::BTreeMap<
                     UiWidget::Button {
                         label, action, ..
                     } => Some(SmodConfigWidget::Button { label, action }),
+                    UiWidget::Slider {
+                        label,
+                        action,
+                        min,
+                        max,
+                        step,
+                        value,
+                        suffix,
+                        ..
+                    } => Some(SmodConfigWidget::Slider {
+                        label,
+                        action,
+                        min,
+                        max,
+                        step,
+                        value,
+                        suffix,
+                    }),
                     _ => None,
                 })
                 .collect();
@@ -215,6 +233,7 @@ pub(in crate::game) fn load_for_world(
 
     if smod_ids.is_empty() && client_smods.is_empty() {
         crate::game::first_person_model::set_settings(Default::default());
+        crate::barrel_roll::set_settings(Default::default());
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
@@ -224,6 +243,7 @@ pub(in crate::game) fn load_for_world(
     // A client mod's engine feature starts from its default on every runtime load; the mod's
     // own load event re-applies its saved settings.
     crate::game::first_person_model::set_settings(Default::default());
+    crate::barrel_roll::set_settings(Default::default());
     let data_dir = world_storage_dir(game_dir, world_folder);
     let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
@@ -574,6 +594,22 @@ impl Game<'_> {
                 .map(|g| g.input)
         });
         let target = self.smod_target_info();
+        let loaded_mods = {
+            let h = host();
+            let mut mods: std::collections::BTreeSet<String> = h
+                .active_smods
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone();
+            mods.extend(
+                h.client_smods
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .iter()
+                    .cloned(),
+            );
+            mods.into_iter().collect()
+        };
         SmodContext {
             player_pos: pos,
             player_yaw: self.yaw,
@@ -583,6 +619,7 @@ impl Game<'_> {
             player_food: food,
             player_sneaking: self.keys.held(Mapping::Sneak),
             player_on_ground: self.player.as_ref().map_or(true, |p| p.ground.on_ground),
+            player_fall_flying: self.player.as_ref().is_some_and(|p| p.fall_flying),
             creative: self.creative,
             held_item: held.map(|s| s.item.to_string()),
             offheld_item: off_stack.as_ref().map(|s| s.item.to_string()),
@@ -620,6 +657,7 @@ impl Game<'_> {
             target_health: target.health,
             target_max_health: target.max_health,
             target_properties: target.properties,
+            loaded_mods,
         }
     }
 
@@ -897,6 +935,7 @@ impl Game<'_> {
                         | SmodAction::CloseScreen
                         | SmodAction::SetConnectedTextures { .. }
                         | SmodAction::SetFirstPersonBody(..)
+                        | SmodAction::SetBarrelRoll(..)
                 )
             })
             .collect();
@@ -1100,6 +1139,15 @@ impl Game<'_> {
                             lean_back: options.lean_back,
                         },
                     );
+                }
+                SmodAction::SetBarrelRoll(options) => {
+                    crate::barrel_roll::set_settings(crate::barrel_roll::Settings {
+                        enabled: options.enabled,
+                        invert_y: options.invert_y,
+                        turn_scale: options.turn_scale,
+                        bank_strength: options.bank_strength,
+                        max_bank: options.max_bank,
+                    });
                 }
                 SmodAction::PlaySound {
                     sound,

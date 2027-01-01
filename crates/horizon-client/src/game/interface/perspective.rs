@@ -452,6 +452,7 @@ impl Game<'_> {
             view.detached = detached;
         }
         self.view = view;
+        crate::barrel_roll::set_view(view.y_rot, view.x_rot);
         Some((
             glam::DVec3::from_array(view.position),
             view.y_rot,

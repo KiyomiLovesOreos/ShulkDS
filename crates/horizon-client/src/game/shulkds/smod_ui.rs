@@ -449,6 +449,26 @@ impl Game<'_> {
                 batch.text_scaled(&self.gui.atlas, text, tx, y + 1.0, fit_scale, fg, pal.shadow);
                 (10.0 * fit_scale).ceil()
             }
+            UiWidget::Slider {
+                label,
+                value,
+                suffix,
+                min,
+                max,
+                ..
+            } => {
+                let v = value.clamp(*min, *max);
+                let mut num = format!("{v:.2}");
+                while num.contains('.') && num.ends_with('0') {
+                    num.pop();
+                }
+                if num.ends_with('.') {
+                    num.pop();
+                }
+                let text = format!("{label}: {num}{suffix}");
+                batch.text_scaled(&self.gui.atlas, &text, x, y + 1.0, 1.0, pal.text_primary, pal.shadow);
+                12.0
+            }
             UiWidget::Button {
                 id: _,
                 label,

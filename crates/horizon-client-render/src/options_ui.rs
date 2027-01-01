@@ -1583,6 +1583,15 @@ pub enum SmodConfigWidget {
         label: String,
         action: String,
     },
+    Slider {
+        label: String,
+        action: String,
+        min: f32,
+        max: f32,
+        step: f32,
+        value: f32,
+        suffix: String,
+    },
 }
 
 /// A `.smod` mod's config page, shown behind the gear button on its Mods page row.
@@ -1865,6 +1874,7 @@ pub enum Event {
     SmodConfigAction {
         mod_id: String,
         action: String,
+        value: Option<String>,
     },
     /// Browse mods opened: read the registry's index into `mod_browser`.
     BrowseMods,

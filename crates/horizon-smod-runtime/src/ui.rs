@@ -94,6 +94,23 @@ pub enum UiWidget {
         #[serde(default)]
         value: bool,
     },
+    Slider {
+        id: String,
+        label: String,
+        action: String,
+        #[serde(default)]
+        min: f32,
+        #[serde(default = "default_slider_max")]
+        max: f32,
+        /// Snap the value to multiples of this from `min` (0 = continuous).
+        #[serde(default)]
+        step: f32,
+        #[serde(default)]
+        value: f32,
+        /// Appended after the shown number (`x`, `°`, ...).
+        #[serde(default)]
+        suffix: String,
+    },
     ProgressBar {
         #[serde(default)]
         label: String,
@@ -335,6 +352,10 @@ impl UiRegistry {
             self.upsert_controller_action(bind, mod_id);
         }
     }
+}
+
+fn default_slider_max() -> f32 {
+    1.0
 }
 
 fn default_scale() -> f32 {

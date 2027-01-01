@@ -60,7 +60,66 @@ impl Game<'_> {
     pub(super) fn look_turn(&mut self, x: f64, y: f64) {
         self.tutorial.mouse(x, y);
         let zoom = self.zoom_turn_scale();
-        self.turn_player(x * zoom, y * zoom);
+        let xo = x * zoom;
+        let yo = y * zoom;
+        let gliding = self.player.as_ref().is_some_and(|p| p.fall_flying);
+        if crate::barrel_roll::enabled() && gliding {
+            self.barrel_roll_turn(xo, yo);
+            return;
+        }
+        self.turn_player(xo, yo);
+    }
+
+    /// Do a Barrel Roll's flight look while gliding: mouse X turns you, mouse Y pitches
+    /// through your bank so a pull-up carves, and pitching past straight up/down flips the
+    /// heading and rolls the view over — a loop.
+    fn barrel_roll_turn(&mut self, xo: f64, yo: f64) {
+        let settings = crate::barrel_roll::current();
+        let cur_roll = crate::barrel_roll::get_roll();
+        let (pitch_delta, yaw_delta) = crate::barrel_roll::calculate_flight_turn(
+            xo,
+            yo,
+            cur_roll,
+            settings.invert_y,
+            settings.turn_scale,
+        );
+        // Bank follows actual left/right steering only. Pitching through a bank (carve) and
+        // loop flips both change the heading too, but must not feed the bank, or a loop while
+        // banked spirals the camera upside down.
+        let yaw_input = crate::barrel_roll::yaw_input_degrees(xo, settings.turn_scale);
+        if yaw_input.abs() > 0.001 {
+            crate::barrel_roll::add_bank(yaw_input * settings.bank_strength);
+            crate::barrel_roll::note_turn_input();
+        }
+        // Past straight up/down the heading is 180° around; flip_roll also turns the view
+        // over, which reverses the pitch input through the banked look on the next frame so
+        // the same mouse direction carries the loop on instead of pushing back into the pole.
+        let mut new_pitch = self.pitch + pitch_delta;
+        let mut new_yaw = self.yaw + yaw_delta;
+        let mut crossed = false;
+        if new_pitch > 90.0 {
+            new_pitch = 180.0 - new_pitch;
+            new_yaw = (new_yaw + 180.0).rem_euclid(360.0);
+            crate::barrel_roll::flip_roll();
+            crossed = true;
+        } else if new_pitch < -90.0 {
+            new_pitch = -180.0 - new_pitch;
+            new_yaw = (new_yaw + 180.0).rem_euclid(360.0);
+            crate::barrel_roll::flip_roll();
+            crossed = true;
+        }
+        if crossed {
+            // The heading jumped a half turn for the loop; don't let the frame tick bank for it.
+            crate::barrel_roll::set_last_yaw(new_yaw);
+        }
+        new_pitch = new_pitch.clamp(-90.0, 90.0);
+        let p_diff = new_pitch - self.pitch;
+        self.pitch = new_pitch;
+        self.yaw = new_yaw;
+        if let Some(m) = self.player_model.as_mut() {
+            m.previous_head_pitch = (m.previous_head_pitch + p_diff).clamp(-90.0, 90.0);
+            m.head_pitch = new_pitch;
+        }
     }
     /// `Minecraft.pause`: a single-player game with a pausing screen open.
     pub(super) fn pauses_game(&self) -> bool {

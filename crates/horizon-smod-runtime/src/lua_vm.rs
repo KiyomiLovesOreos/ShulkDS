@@ -8,8 +8,8 @@
 
 use crate::{
     actions::{
-        BlockPropertyReader, BlockReader, FirstPersonBodyOptions, MAX_ACTIONS_PER_CALL, SmodAction,
-        SmodContext, SmodEvent,
+        BarrelRollOptions, BlockPropertyReader, BlockReader, FirstPersonBodyOptions,
+        MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent,
     },
     storage::ModStorage,
     ui::{
@@ -576,6 +576,21 @@ fn install_shulk_api(
         let b = Arc::clone(bridge);
         player
             .set(
+                "is_fall_flying",
+                lua.create_function(move |_, ()| {
+                    Ok(b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .ctx
+                        .player_fall_flying)
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        player
+            .set(
                 "target",
                 lua.create_function(move |lua, ()| {
                     let ctx = b.lock().unwrap_or_else(PoisonError::into_inner).ctx.clone();
@@ -957,6 +972,40 @@ fn install_shulk_api(
     }
     shulk.set("storage", storage).map_err(|e| e.to_string())?;
 
+    // shulk.mods.*
+    let mods_tbl = lua.create_table().map_err(|e| e.to_string())?;
+    {
+        let b = Arc::clone(bridge);
+        mods_tbl
+            .set(
+                "has",
+                lua.create_function(move |_, id: String| {
+                    let ctx = b.lock().unwrap_or_else(PoisonError::into_inner).ctx.clone();
+                    Ok(ctx.loaded_mods.iter().any(|m| *m == id))
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        mods_tbl
+            .set(
+                "list",
+                lua.create_function(move |lua, ()| {
+                    let ctx = b.lock().unwrap_or_else(PoisonError::into_inner).ctx.clone();
+                    let list = lua.create_table()?;
+                    for (i, id) in ctx.loaded_mods.iter().enumerate() {
+                        list.set(i + 1, id.clone())?;
+                    }
+                    Ok(list)
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    shulk.set("mods", mods_tbl).map_err(|e| e.to_string())?;
+
     // shulk.ui.*
     let ui_tbl = lua.create_table().map_err(|e| e.to_string())?;
     {
@@ -1169,6 +1218,22 @@ fn install_shulk_api(
                     b.lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .push_action(SmodAction::SetFirstPersonBody(options));
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        render
+            .set(
+                "set_barrel_roll",
+                lua.create_function(move |lua, val: LuaValue| {
+                    let options: BarrelRollOptions = lua.from_value(val)?;
+                    b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_action(SmodAction::SetBarrelRoll(options));
                     Ok(())
                 })
                 .map_err(|e| e.to_string())?,

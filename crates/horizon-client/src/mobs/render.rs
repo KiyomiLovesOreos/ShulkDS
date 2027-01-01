@@ -1550,7 +1550,16 @@ pub fn base_transform(m: &Mob, alpha: f32, camera: glam::DVec3) -> glam::Mat4 {
     ) - camera
         + enderman_render_offset(m, alpha)
         + super::shulker::render_offset(m, alpha);
-    base_transform_at(m, alpha, glam::Mat4::from_translation(p.as_vec3()))
+    let value = base_transform_at(m, alpha, glam::Mat4::from_translation(p.as_vec3()));
+    // Do a Barrel Roll: the camera's roll turns the whole world; keep the gliding player's own
+    // avatar upright on screen (the camera's inverse roll about its view axis through the camera).
+    let roll = crate::barrel_roll::get_roll();
+    if m.extra.fall_flying && m.id == crate::barrel_roll::get_lock_mob() && roll.abs() > 0.001 {
+        let (yaw, pitch) = crate::barrel_roll::get_view();
+        let view = horizon_client_render::camera::view_matrix(yaw, pitch);
+        return view.inverse() * glam::Mat4::from_rotation_z(-roll.to_radians()) * view * value;
+    }
+    value
 }
 /// `EndermanRenderer.getRenderOffset`: a creepy (angry) enderman is moved by
 /// a gaussian 0.02 blocks sideways in x and z every frame. Vanilla draws from

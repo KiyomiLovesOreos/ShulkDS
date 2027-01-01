@@ -4633,7 +4633,7 @@ impl Game<'_> {
     /// The roll native mods draw this frame with (`native_camera_roll`), in degrees about
     /// the view direction; 0 when no mod rolls it.
     pub(super) fn native_camera_roll_now(&self, partial: f32) -> f32 {
-        let mut roll = 0.0;
+        let mut roll = crate::barrel_roll::get_roll();
         self.native_camera_roll(partial, &mut roll);
         posed_roll(roll)
     }

@@ -27,6 +27,17 @@ pub enum ShulkdsOptKind {
         on: bool,
         value_text: String,
     },
+    /// A `.smod` config page slider (`SmodConfigWidget::Slider`): dragging sends its value.
+    SmodSlider {
+        mod_id: String,
+        action: String,
+        min: f32,
+        max: f32,
+        step: f32,
+        value: f32,
+        pos: f32,
+        value_text: String,
+    },
     Slider {
         opt: Opt,
         pos: f32,
@@ -212,7 +223,11 @@ impl OptionsUi {
                 events.push(Event::NativeSettings(i));
             }
             Act::SmodConfigAction { mod_id, action } => {
-                events.push(Event::SmodConfigAction { mod_id, action });
+                events.push(Event::SmodConfigAction {
+                    mod_id,
+                    action,
+                    value: None,
+                });
             }
             Act::ModProject(i) => {
                 if let Some(listing) = self.mod_browser.listings.get(i) {
@@ -700,6 +715,47 @@ impl OptionsUi {
                                 act_idx,
                                 value: None,
                                 has_submenu: false,
+                            },
+                        });
+                    }
+                    super::SmodConfigWidget::Slider {
+                        label,
+                        action,
+                        min,
+                        max,
+                        step,
+                        value,
+                        suffix,
+                    } => {
+                        let span = (max - min).max(1e-6);
+                        let snap = |v: f32| {
+                            let v = v.clamp(min, max);
+                            if step > 0.0 {
+                                (min + ((v - min) / step).round() * step).clamp(min, max)
+                            } else {
+                                v
+                            }
+                        };
+                        let value = snap(value);
+                        let pos = ((value - min) / span).clamp(0.0, 1.0);
+                        let value_text = format_smod_slider(value, &suffix);
+                        rows.push(ShulkdsOptRow {
+                            label,
+                            tooltip: String::new(),
+                            active: true,
+                            preview_key: "",
+                            icon: None,
+                            badge: None,
+                            gear_act: None,
+                            kind: ShulkdsOptKind::SmodSlider {
+                                mod_id: mod_id.to_owned(),
+                                action,
+                                min,
+                                max,
+                                step,
+                                value,
+                                pos,
+                                value_text,
                             },
                         });
                     }
@@ -1549,4 +1605,17 @@ fn icon_for_page(page: Page) -> Option<&'static str> {
         Page::Agent => "item/redstone",
         _ => return None,
     })
+}
+
+
+/// Text shown for a `.smod` config slider: trimmed decimals plus its suffix.
+pub fn format_smod_slider(value: f32, suffix: &str) -> String {
+    let mut text = format!("{value:.2}");
+    while text.contains('.') && text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    format!("{text}{suffix}")
 }

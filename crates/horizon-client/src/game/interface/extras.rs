@@ -87,6 +87,11 @@ impl Game<'_> {
         let (world_partial_tick, partial_tick) = self.frame_partial_ticks();
         self.extras.frame_partial_ticks = Some((world_partial_tick, partial_tick));
         self.native_render_frame_pre(elapsed, world_partial_tick, partial_tick);
+        let gliding = self.player.as_ref().is_some_and(|p| p.fall_flying);
+        crate::barrel_roll::tick(gliding, elapsed, self.yaw);
+        crate::barrel_roll::set_lock_mob(
+            self.player_model.as_ref().map_or(u32::MAX, |m| m.id),
+        );
         // A clear a mod asked for (in this frame's `RenderFrameEvent.Pre`, or after the last
         // frame was drawn) lands before this frame's particles are drawn, paused or not.
         self.apply_mod_particle_clear();

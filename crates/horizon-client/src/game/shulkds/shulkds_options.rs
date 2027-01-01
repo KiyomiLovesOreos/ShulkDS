@@ -112,6 +112,13 @@ enum ActiveSlider {
     Opt(Opt),
     Graphics(graphics_ui::Item),
     Shader(String),
+    Smod {
+        mod_id: String,
+        action: String,
+        min: f32,
+        max: f32,
+        step: f32,
+    },
 }
 
 pub(super) struct ShulkdsOptionsState {
@@ -469,7 +476,8 @@ fn row_height(row: &ShulkdsOptRow) -> f32 {
         ShulkdsOptKind::Note => ROW_H_NOTE,
         ShulkdsOptKind::Slider { .. }
         | ShulkdsOptKind::ShaderSlider { .. }
-        | ShulkdsOptKind::GraphicsSlider { .. } => ROW_H_SLIDER,
+        | ShulkdsOptKind::GraphicsSlider { .. }
+        | ShulkdsOptKind::SmodSlider { .. } => ROW_H_SLIDER,
         _ => ROW_H_STD,
     }
 }
@@ -614,6 +622,7 @@ impl Game<'_> {
                 ShulkdsOptKind::Slider { value_text, .. }
                 | ShulkdsOptKind::ShaderSlider { value_text, .. }
                 | ShulkdsOptKind::GraphicsSlider { value_text, .. }
+                | ShulkdsOptKind::SmodSlider { value_text, .. }
                 | ShulkdsOptKind::GraphicsToggle { value_text, .. }
                 | ShulkdsOptKind::GraphicsAction { value_text, .. }
                 | ShulkdsOptKind::Toggle { value_text, .. } => {
@@ -1757,6 +1766,34 @@ impl Game<'_> {
                     ActiveSlider::Opt(*opt),
                 );
             }
+            ShulkdsOptKind::SmodSlider {
+                mod_id,
+                action,
+                min,
+                max,
+                step,
+                pos,
+                value_text,
+                ..
+            } => {
+                self.draw_slider_contents(
+                    batch,
+                    idx,
+                    label,
+                    value_text,
+                    *pos,
+                    r,
+                    row.active,
+                    focused,
+                    ActiveSlider::Smod {
+                        mod_id: mod_id.clone(),
+                        action: action.clone(),
+                        min: *min,
+                        max: *max,
+                        step: *step,
+                    },
+                );
+            }
             ShulkdsOptKind::GraphicsSlider {
                 item,
                 pos,
@@ -2364,6 +2401,27 @@ impl Game<'_> {
                     .options
                     .shulkds_set_shader_slider(&mut self.settings, name, pos);
             }
+            ActiveSlider::Smod {
+                mod_id,
+                action,
+                min,
+                max,
+                step,
+            } => {
+                let raw = min + pos * (max - min);
+                let value = if *step > 0.0 {
+                    (min + ((raw - min) / step).round() * step).clamp(*min, *max)
+                } else {
+                    raw.clamp(*min, *max)
+                };
+                let text = format_smod_slider_value(value);
+                let ev = vec![horizon_client_render::options_ui::Event::SmodConfigAction {
+                    mod_id: mod_id.clone(),
+                    action: action.clone(),
+                    value: Some(text),
+                }];
+                let _ = self.handle_option_events(ev);
+            }
         }
     }
 
@@ -2502,6 +2560,34 @@ impl Game<'_> {
                     self.ui
                         .options
                         .shulkds_activate_graphics(&mut self.settings, *item, back, fb);
+                let _ = self.handle_option_events(ev);
+            }
+            ShulkdsOptKind::SmodSlider {
+                mod_id,
+                action,
+                min,
+                max,
+                step,
+                value,
+                ..
+            } => {
+                let delta = if *step > 0.0 {
+                    *step
+                } else {
+                    (*max - *min) / 20.0
+                };
+                let raw = value + if back { -delta } else { delta };
+                let next = if *step > 0.0 {
+                    (min + ((raw - min) / step).round() * step).clamp(*min, *max)
+                } else {
+                    raw.clamp(*min, *max)
+                };
+                let text = format_smod_slider_value(next);
+                let ev = vec![horizon_client_render::options_ui::Event::SmodConfigAction {
+                    mod_id: mod_id.clone(),
+                    action: action.clone(),
+                    value: Some(text),
+                }];
                 let _ = self.handle_option_events(ev);
             }
             ShulkdsOptKind::Language { code, .. } => {
@@ -2661,7 +2747,7 @@ impl Game<'_> {
                         .rows
                         .get(self.shulkds_options.focus_row)
                         .map(|r| &r.kind),
-                    Some(ShulkdsOptKind::Slider { .. })
+                    Some(ShulkdsOptKind::Slider { .. } | ShulkdsOptKind::SmodSlider { .. })
                 );
                 let pack_move = match model
                     .rows
@@ -2718,7 +2804,7 @@ impl Game<'_> {
                         .rows
                         .get(self.shulkds_options.focus_row)
                         .map(|r| &r.kind),
-                    Some(ShulkdsOptKind::Slider { .. })
+                    Some(ShulkdsOptKind::Slider { .. } | ShulkdsOptKind::SmodSlider { .. })
                 );
                 let pack_move = match model
                     .rows
@@ -2935,4 +3021,17 @@ mod tests {
         assert_eq!(COL_GREEN.to_le_bytes(), [96, 186, 96, 255]);
         assert_eq!(COL_STONE_BG.to_le_bytes(), [28, 28, 30, 240]);
     }
+}
+
+
+/// Text for a `.smod` config slider value (`1.5`, `0.5`, `90`).
+fn format_smod_slider_value(value: f32) -> String {
+    let mut text = format!("{value:.2}");
+    while text.contains('.') && text.ends_with('0') {
+        text.pop();
+    }
+    if text.ends_with('.') {
+        text.pop();
+    }
+    text
 }
