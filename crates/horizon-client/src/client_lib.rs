@@ -174,6 +174,7 @@ pub mod platform;
 pub mod player_sync;
 pub mod portal_sections;
 pub mod barrel_roll;
+pub mod contrails;
 pub mod pose;
 pub mod postprocess_ready;
 pub mod pregen;

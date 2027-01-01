@@ -1582,6 +1582,11 @@ impl ParticleEngine {
     pub fn len(&self) -> usize {
         self.particles.len() + self.groups.iter().map(|g| g.particles.len()).sum::<usize>()
     }
+    /// The particle atlas rect of a named sprite (`particle/generic_0`): for custom quads drawn
+    /// in the particle layer.
+    pub fn atlas_rect(&self, name: &str) -> Option<crate::hud::Rect> {
+        self.atlas.get(name).map(|&(rect, _)| rect)
+    }
     pub fn is_empty(&self) -> bool {
         self.particles.is_empty() && self.groups.iter().all(|g| g.particles.is_empty())
     }

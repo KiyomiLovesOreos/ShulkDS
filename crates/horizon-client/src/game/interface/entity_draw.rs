@@ -357,3 +357,83 @@ impl Game<'_> {
         }
     }
 }
+
+impl Game<'_> {
+    /// Elytra Contrails: gather every gliding player's wingtips (short-lived history recorded
+    /// in `crate::contrails`) and append the ribbon quads to the particle stage.
+    pub(super) fn contrail_geometry(
+        &mut self,
+        camera: glam::DVec3,
+        alpha: f64,
+        out: &mut Vec<Vertex>,
+    ) {
+        let settings = crate::contrails::current();
+        if !settings.enabled {
+            crate::contrails::clear();
+            return;
+        }
+        let Some(rect) = self
+            .particles
+            .atlas_rect("particle/generic_0")
+            .or_else(|| self.particles.atlas_rect("particle/smoke_0"))
+            .or_else(|| self.particles.atlas_rect("particle/effect_0"))
+        else {
+            return;
+        };
+        let partial = alpha as f32;
+        let first_person = self.camera_type.is_first_person();
+        let mut emitters: Vec<crate::contrails::Emitter> = Vec::new();
+        let local_player = self.player.as_ref();
+        let local_paraglider = local_player.is_some_and(|p| !p.ground.on_ground && !p.fall_flying)
+            && (self.held().is_some_and(|s| &*s.item == "paraglider:paraglider")
+                || self
+                    .offhand
+                    .as_ref()
+                    .is_some_and(|s| &*s.item == "paraglider:paraglider"));
+        let mut seen_ids = std::collections::HashSet::new();
+        if let Some(m) = self.player_model.as_ref() {
+            seen_ids.insert(m.id);
+            // Your own elytra trails stay out of the first-person view (they trail behind the
+            // camera; other players' trails still show).
+            if m.extra.fall_flying && settings.elytra && !first_person {
+                let tips = crate::contrails::elytra_tips(m, partial, camera);
+                for (side, pos) in tips.into_iter().enumerate() {
+                    emitters.push(crate::contrails::Emitter {
+                        id: m.id,
+                        source: 0,
+                        side: side as u8,
+                        pos,
+                    });
+                }
+            }
+            if local_paraglider && settings.paraglider {
+                let tips = crate::contrails::paraglider_tips(m, partial, camera);
+                for (side, pos) in tips.into_iter().enumerate() {
+                    emitters.push(crate::contrails::Emitter {
+                        id: m.id,
+                        source: 1,
+                        side: side as u8,
+                        pos,
+                    });
+                }
+            }
+        }
+        if settings.elytra {
+            for m in &self.mobs {
+                if !seen_ids.insert(m.id) || !m.extra.fall_flying {
+                    continue;
+                }
+                let tips = crate::contrails::elytra_tips(m, partial, camera);
+                for (side, pos) in tips.into_iter().enumerate() {
+                    emitters.push(crate::contrails::Emitter {
+                        id: m.id,
+                        source: 0,
+                        side: side as u8,
+                        pos,
+                    });
+                }
+            }
+        }
+        crate::contrails::frame(camera, partial, &emitters, rect, &settings, out);
+    }
+}

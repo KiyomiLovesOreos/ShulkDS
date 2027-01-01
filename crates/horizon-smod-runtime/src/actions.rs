@@ -201,6 +201,8 @@ pub enum SmodAction {
     SetFirstPersonBody(FirstPersonBodyOptions),
     /// Do a Barrel Roll flight controls: banked turns and the rolling camera while gliding.
     SetBarrelRoll(BarrelRollOptions),
+    /// Elytra Contrails: ribbon trails from elytra wingtips and (cross-mod) paraglider tips.
+    SetContrails(ContrailOptions),
 }
 
 /// Options for `shulk.render.set_barrel_roll`.
@@ -221,6 +223,42 @@ pub struct BarrelRollOptions {
     /// Largest bank allowed, degrees.
     #[serde(default = "default_max_bank")]
     pub max_bank: f32,
+}
+
+/// Options for `shulk.render.set_contrails`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ContrailOptions {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub elytra: bool,
+    #[serde(default = "default_true")]
+    pub paraglider: bool,
+    #[serde(default = "default_contrail_width")]
+    pub width: f32,
+    #[serde(default = "default_contrail_lifetime")]
+    pub lifetime: f32,
+    #[serde(default = "default_contrail_opacity")]
+    pub opacity: f32,
+    #[serde(default)]
+    pub glow: bool,
+    #[serde(default)]
+    pub rainbow: bool,
+    #[serde(default = "default_contrail_color")]
+    pub color: [f32; 3],
+}
+
+fn default_contrail_width() -> f32 {
+    0.08
+}
+fn default_contrail_lifetime() -> f32 {
+    2.5
+}
+fn default_contrail_opacity() -> f32 {
+    0.85
+}
+fn default_contrail_color() -> [f32; 3] {
+    [1.0, 1.0, 1.0]
 }
 
 fn default_turn_scale() -> f32 {

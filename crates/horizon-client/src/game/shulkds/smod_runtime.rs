@@ -234,6 +234,7 @@ pub(in crate::game) fn load_for_world(
     if smod_ids.is_empty() && client_smods.is_empty() {
         crate::game::first_person_model::set_settings(Default::default());
         crate::barrel_roll::set_settings(Default::default());
+        crate::contrails::set_settings(Default::default());
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
@@ -244,6 +245,7 @@ pub(in crate::game) fn load_for_world(
     // own load event re-applies its saved settings.
     crate::game::first_person_model::set_settings(Default::default());
     crate::barrel_roll::set_settings(Default::default());
+    crate::contrails::set_settings(Default::default());
     let data_dir = world_storage_dir(game_dir, world_folder);
     let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
@@ -936,6 +938,7 @@ impl Game<'_> {
                         | SmodAction::SetConnectedTextures { .. }
                         | SmodAction::SetFirstPersonBody(..)
                         | SmodAction::SetBarrelRoll(..)
+                        | SmodAction::SetContrails(..)
                 )
             })
             .collect();
@@ -1147,6 +1150,19 @@ impl Game<'_> {
                         turn_scale: options.turn_scale,
                         bank_strength: options.bank_strength,
                         max_bank: options.max_bank,
+                    });
+                }
+                SmodAction::SetContrails(options) => {
+                    crate::contrails::set_settings(crate::contrails::Settings {
+                        enabled: options.enabled,
+                        elytra: options.elytra,
+                        paraglider: options.paraglider,
+                        width: options.width,
+                        lifetime: options.lifetime,
+                        opacity: options.opacity,
+                        glow: options.glow,
+                        rainbow: options.rainbow,
+                        color: options.color,
                     });
                 }
                 SmodAction::PlaySound {

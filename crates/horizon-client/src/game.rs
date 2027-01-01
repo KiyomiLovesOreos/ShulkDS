@@ -6424,7 +6424,7 @@ impl Game<'_> {
         // Records no renderer took (`stage_particle_quads`) were an earlier frame's.
         self.particle_quads.clear();
         self.apply_mod_particle_clear();
-        if self.client_particle_count() == 0 {
+        if self.client_particle_count() == 0 && !crate::contrails::active() {
             return;
         }
         let first = out.len();
@@ -6494,6 +6494,7 @@ impl Game<'_> {
         quads.draws_before = self.prepared_model_draws.borrow().len() as u32;
         self.particle_quads = quads;
         self.lit_particles(particles..out.len());
+        self.contrail_geometry(camera, alpha, out);
         self.mark_entity(out.len(), "minecraft:item");
         self.pickup_item_geometry(camera, alpha, out);
         self.mark_motion(out.len(), 0);
