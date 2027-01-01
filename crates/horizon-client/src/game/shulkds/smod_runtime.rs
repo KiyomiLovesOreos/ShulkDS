@@ -372,22 +372,24 @@ impl Game<'_> {
             ),
             None => ([0.0; 3], 20.0, 20.0, 20),
         };
-        let held = self.held();
-        // In single-player, as_guest swaps self.inventory with the (initially-empty) guest copy,
-        // putting the real inventory into g.inventory. Fall back to that when self.held() is None.
-        let held_fallback_stack: Option<horizon_client::items::ItemStack>;
-        let held = if held.is_none() {
-            held_fallback_stack = self
-                .lan
-                .as_ref()
-                .and_then(|h| h.hub.guests.iter().find(|g| g.placed && g.loaded))
+        // The local guest whose record is the real inventory when `self` is the server side.
+        let guest = self
+            .lan
+            .as_ref()
+            .and_then(|h| h.hub.guests.iter().find(|g| g.placed && g.loaded));
+        // During a guest's swapped-in turn (`as_guest`), `self` holds their real inventory and
+        // the guest record holds the outer player's swapped-out copy. Reading the record as a
+        // fallback then would see that outer copy: a stale glider after respawn or switching to
+        // an empty slot.
+        let in_swap = guest.is_some_and(|g| self.lan_guest_swaps.contains(&g.conn));
+        let held_stack: Option<horizon_client::items::ItemStack> = match self.held() {
+            Some(stack) => Some(stack.clone()),
+            None if !in_swap => guest
                 .and_then(|g| g.inventory.get(g.selected).and_then(Option::as_ref))
-                .cloned();
-            held_fallback_stack.as_ref()
-        } else {
-            held_fallback_stack = None;
-            held
+                .cloned(),
+            None => None,
         };
+        let held = held_stack.as_ref();
         let dimension = match &self.dim {
             Dim::Overworld => "minecraft:overworld".to_owned(),
             Dim::Nether => "minecraft:the_nether".to_owned(),
@@ -400,12 +402,11 @@ impl Game<'_> {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
             .unwrap_or_default();
-        let off_stack: Option<horizon_client::items::ItemStack> = self.offhand.clone().or_else(|| {
-            self.lan
-                .as_ref()
-                .and_then(|h| h.hub.guests.iter().find(|g| g.placed && g.loaded))
-                .and_then(|g| g.offhand.clone())
-        });
+        let off_stack: Option<horizon_client::items::ItemStack> = match self.offhand.clone() {
+            Some(stack) => Some(stack),
+            None if !in_swap => guest.and_then(|g| g.offhand.clone()),
+            None => None,
+        };
         let enchantments_of = |stack: Option<&horizon_client::items::ItemStack>| -> Vec<(String, u8)> {
             stack
                 .map(|s| {
