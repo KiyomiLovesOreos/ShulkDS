@@ -1961,12 +1961,26 @@ impl Game<'_> {
     pub(super) fn start_mods(&mut self) {
         let dir = Self::game_dir().join(mod_list::DIR);
         let mut paths = horizon_mod_package::find(&dir);
-        // ShulkDS `.smod` packages are strictly per-world (Create/Edit World > More > Mods)
-        // and cannot be toggled globally from Options > Mods.
-        paths.retain(|p| !horizon_mod_package::is_smod(p) && !self.mods.dev.contains(p));
+        let smods_dir = Self::game_dir().join("smods");
+        if smods_dir.is_dir() {
+            paths.extend(horizon_mod_package::find(&smods_dir));
+        }
+        // A client `.smod` (`side = "client"`) is global and listed on this Mods page; a
+        // world `.smod` (`both` / `server`) stays per-world (Create/Edit World > More > Mods).
+        paths.retain(|p| {
+            if self.mods.dev.contains(p) {
+                return false;
+            }
+            if !horizon_mod_package::is_smod(p) {
+                return true;
+            }
+            horizon_mod_package::Package::read(p)
+                .is_ok_and(|pkg| pkg.manifest.side == horizon_mod_package::manifest::Side::Client)
+        });
         paths.extend(self.mods.dev.iter().cloned());
         let (mut content_ids, mut live_ids) = Default::default();
         let mut info = std::collections::BTreeMap::new();
+        let mut client_smods = std::collections::BTreeSet::new();
         self.settings.mods.installed = paths
             .iter()
             .map(|path| {
@@ -1998,14 +2012,22 @@ impl Game<'_> {
                     }
                 };
                 let m = &package.manifest;
-                let refused = crate::entry::code_refusal(&m.id);
-                live_switch_of(
-                    path,
-                    package,
-                    self.mods.dev.contains(path),
-                    &mut content_ids,
-                    &mut live_ids,
-                );
+                let smod = horizon_mod_package::is_smod(path);
+                if smod {
+                    client_smods.insert(m.id.clone());
+                } else {
+                    live_switch_of(
+                        path,
+                        package,
+                        self.mods.dev.contains(path),
+                        &mut content_ids,
+                        &mut live_ids,
+                    );
+                }
+                let refused = crate::entry::code_refusal(&m.id).or_else(|| {
+                    smod.then(|| crate::game::world_smods::client_smod_problem(m))
+                        .flatten()
+                });
                 info.insert(
                     m.id.clone(),
                     mod_list::ModInfo::of(m, package.icon.as_ref()),
@@ -2027,6 +2049,7 @@ impl Game<'_> {
                 .collect();
         }
         self.settings.mods.info = info;
+        self.settings.mods.client_smods = client_smods;
         (self.mods.content_ids, self.mods.live_ids) = (content_ids, live_ids);
         if self.mods.applied.is_none() {
             self.mods.applied = Some(self.settings.mods.enabled.clone());
@@ -2047,6 +2070,12 @@ impl Game<'_> {
         self.settings
             .mods
             .apply_dependency_notices(&self.mods.load_notices.lock().unwrap());
+        // The window's game keeps the client `.smod`s loaded live; an integrated server's
+        // copy of this list is not the window's (the world open already loaded them).
+        if self.serving.is_none() {
+            let enabled = self.applied_mods();
+            crate::game::smod_runtime::sync_client_mods(&Self::game_dir(), &enabled);
+        }
     }
     /// The content mods the resources load with: the ones applied, which a
     /// switch that needs a restart doesn't change.
@@ -2090,11 +2119,21 @@ impl Game<'_> {
         }
         self.ui.options.mods_note = (!waiting.is_empty())
             .then(|| lang::tr("horizon.mods.switch.restart", &[&waiting.join(", ")]));
+        let client_changed = applied
+            .symmetric_difference(&next)
+            .any(|id| self.settings.mods.client_smods.contains(id));
         let changed = applied
             .symmetric_difference(&next)
             .any(|id| content.contains(id));
         if !changed {
             self.mods.applied = Some(next);
+            if client_changed {
+                let enabled = self.applied_mods();
+                crate::game::smod_runtime::sync_client_mods(
+                    &Self::game_dir(),
+                    &enabled,
+                );
+            }
             return;
         }
         log::info!(
@@ -2104,6 +2143,10 @@ impl Game<'_> {
         );
         self.mods.applied = Some(next);
         self.mods.live = Some(std::time::Instant::now());
+        if client_changed {
+            let enabled = self.applied_mods();
+            crate::game::smod_runtime::sync_client_mods(&Self::game_dir(), &enabled);
+        }
         self.reload_packs();
     }
     /// A live switch's resources applied: the server reloads its data packs

@@ -1017,7 +1017,7 @@ impl Game<'_> {
         self.lod_first_load = false;
         self.pending_uploads.clear();
         if !transferring {
-            super::super::smod_runtime::unload();
+            super::super::smod_runtime::unload_world(&Self::game_dir());
             if !super::super::world_smods::running().is_empty() {
                 let empty = std::collections::BTreeSet::new();
                 if let Err(e) = self.reload_world_smods(&empty) {

@@ -17,7 +17,10 @@ use horizon_client_core::potions;
 use horizon_client_input::gamepad::Rumble;
 use horizon_core::geometry::Vec3;
 use horizon_gameplay::dim::Dim;
-use horizon_smod_runtime::{SmodAction, SmodContext, SmodEvent, SmodRuntime, UiRegistry};
+use horizon_smod_runtime::{
+    DispatchScope, SmodAction, SmodContext, SmodEvent, SmodRuntime, UiRegistry,
+};
+use std::time::Instant;
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -48,6 +51,10 @@ struct SmodHost {
     ui_gen: AtomicU64,
     active_world: Mutex<Option<String>>,
     active_smods: Mutex<BTreeSet<String>>,
+    client_smods: Mutex<BTreeSet<String>>,
+    /// When the next client-smod tick runs and the tick number to give it.
+    client_tick_next: Mutex<Option<Instant>>,
+    client_tick: AtomicU64,
     pending_server_events: Mutex<Vec<OwnedSmodEvent>>,
     pending_server_actions: Mutex<Vec<SmodAction>>,
     pending_client_actions: Mutex<Vec<SmodAction>>,
@@ -61,6 +68,9 @@ impl Default for SmodHost {
             ui_gen: AtomicU64::new(0),
             active_world: Mutex::new(None),
             active_smods: Mutex::new(BTreeSet::new()),
+            client_smods: Mutex::new(BTreeSet::new()),
+            client_tick_next: Mutex::new(None),
+            client_tick: AtomicU64::new(0),
             pending_server_events: Mutex::new(Vec::new()),
             pending_server_actions: Mutex::new(Vec::new()),
             pending_client_actions: Mutex::new(Vec::new()),
@@ -116,7 +126,12 @@ pub(in crate::game) fn has_active_mods() -> bool {
         .active_smods
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .is_empty();
+        .is_empty()
+        || !h
+            .client_smods
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty();
     if active {
         return true;
     }
@@ -132,6 +147,7 @@ pub(in crate::game) fn load_for_world(
     game_dir: &Path,
     world_folder: Option<&str>,
     smod_ids: &BTreeSet<String>,
+    client_smods: &BTreeSet<String>,
 ) {
     let h = host();
     *h.active_world
@@ -140,6 +156,9 @@ pub(in crate::game) fn load_for_world(
     *h.active_smods
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = smod_ids.clone();
+    *h.client_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = client_smods.clone();
     h.pending_server_events
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -153,7 +172,7 @@ pub(in crate::game) fn load_for_world(
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
 
-    if smod_ids.is_empty() {
+    if smod_ids.is_empty() && client_smods.is_empty() {
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
@@ -161,8 +180,15 @@ pub(in crate::game) fn load_for_world(
     }
 
     let data_dir = world_storage_dir(game_dir, world_folder);
+    let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-    let actions = rt.load_for_world(game_dir, smod_ids, Some(data_dir));
+    let actions = rt.load_scoped(
+        game_dir,
+        smod_ids,
+        client_smods,
+        Some(data_dir),
+        Some(client_dir),
+    );
     for err in &rt.errors {
         log::warn!("ShulkDS smod runtime: {err}");
     }
@@ -177,10 +203,54 @@ pub(in crate::game) fn load_for_world(
             .extend(actions);
     }
     log::info!(
-        "ShulkDS smod runtime: ready for world {:?} ({} smod(s) selected)",
+        "ShulkDS smod runtime: ready for world {:?} ({} world smod(s), {} client smod(s) selected)",
         world_folder,
-        smod_ids.len()
+        smod_ids.len(),
+        client_smods.len()
     );
+}
+
+/// Re-read the enabled client `.smod` set and reload the runtime in place: the world's
+/// smods (if a world is open) plus the client smods. Used when a client mod is toggled on
+/// the Mods page; no world reload is involved.
+pub(in crate::game) fn sync_client_mods(game_dir: &Path, enabled: &BTreeSet<String>) {
+    let client = super::world_smods::client_smod_ids(game_dir, enabled);
+    let h = host();
+    let world_folder = h
+        .active_world
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let world_ids = h
+        .active_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let current = h
+        .client_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    if current == client {
+        return;
+    }
+    load_for_world(game_dir, world_folder.as_deref(), &world_ids, &client);
+}
+
+/// Leaving a world: unload its smods but keep the global client smods running.
+pub(in crate::game) fn unload_world(game_dir: &Path) {
+    let h = host();
+    let client = h
+        .client_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let empty = BTreeSet::new();
+    if client.is_empty() {
+        unload();
+    } else {
+        load_for_world(game_dir, None, &empty, &client);
+    }
 }
 
 /// Hot-reload all active `.smod` scripts, Wasm modules, and declarative UI files in place.
@@ -196,12 +266,29 @@ pub(in crate::game) fn reload_hot(game_dir: &Path) -> Result<(usize, usize, usiz
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    if smod_ids.is_empty() {
+    if smod_ids.is_empty()
+        && h.client_smods
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    {
         return Ok((0, 0, 0));
     }
+    let client_smods = h
+        .client_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
     let data_dir = world_storage_dir(game_dir, world_folder.as_deref());
+    let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
-    let actions = rt.load_for_world(game_dir, &smod_ids, Some(data_dir));
+    let actions = rt.load_scoped(
+        game_dir,
+        &smod_ids,
+        &client_smods,
+        Some(data_dir),
+        Some(client_dir),
+    );
     let errors = rt.errors.clone();
     let counts = (
         rt.lua_mod_count(),
@@ -380,7 +467,7 @@ impl Game<'_> {
         }
     }
 
-    fn smod_dispatch_and_apply(&mut self, event: &SmodEvent<'_>) -> bool {
+    fn smod_dispatch_and_apply(&mut self, event: &SmodEvent<'_>, scope: DispatchScope) -> bool {
         if !has_active_mods() {
             return false;
         }
@@ -405,8 +492,13 @@ impl Game<'_> {
             if !rt.has_code_mods() && rt.ui.is_empty() {
                 return false;
             }
-            let (handled, actions) =
-                rt.dispatch(event, &ctx, Some(&reader), Some(&prop_reader));
+            let (handled, actions) = rt.dispatch_scope(
+                event,
+                &ctx,
+                Some(&reader),
+                Some(&prop_reader),
+                scope,
+            );
             let snap = rt.ui.clone();
             (handled, actions, snap)
         };
@@ -442,17 +534,23 @@ impl Game<'_> {
                 action,
                 value,
             } => {
-                let _ = self.smod_dispatch_and_apply(&SmodEvent::UiAction {
-                    mod_id,
-                    action,
-                    value: value.clone(),
-                });
+                let _ = self.smod_dispatch_and_apply(
+                    &SmodEvent::UiAction {
+                        mod_id,
+                        action,
+                        value: value.clone(),
+                    },
+                    DispatchScope::All,
+                );
             }
             OwnedSmodEvent::ControllerAction { mod_id, action } => {
-                let _ = self.smod_dispatch_and_apply(&SmodEvent::ControllerAction {
-                    mod_id,
-                    action,
-                });
+                let _ = self.smod_dispatch_and_apply(
+                    &SmodEvent::ControllerAction {
+                        mod_id,
+                        action,
+                    },
+                    DispatchScope::All,
+                );
             }
         }
     }
@@ -510,26 +608,58 @@ impl Game<'_> {
         }
 
         let tick = self.world.game_time.max(0) as u64;
-        let _ = self.smod_dispatch_and_apply(&SmodEvent::Tick { tick });
+        let _ = self.smod_dispatch_and_apply(&SmodEvent::Tick { tick }, DispatchScope::World);
 
         if tick.is_multiple_of(200) {
             flush_storage();
         }
     }
 
-    /// Client-window per-frame drain of hardware/UI actions emitted by server-thread scripts.
+    /// Client-window per-frame drain of hardware/UI actions emitted by server-thread scripts,
+    /// client `.smod` UI events and the ~20 Hz client `.smod` tick.
     pub(in crate::game) fn smod_tick_client(&mut self) {
         if !has_active_mods() {
             return;
+        }
+        let client_ids = host()
+            .client_smods
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if !client_ids.is_empty() {
+            // UI events addressed to client smods run here on the window thread; events for
+            // the world's smods stay queued for the server thread.
+            let mut keep = Vec::new();
+            let mine: Vec<OwnedSmodEvent> = {
+                let mut q = host()
+                    .pending_server_events
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner);
+                let all = std::mem::take(&mut *q);
+                let mut mine = Vec::new();
+                for ev in all {
+                    let id = match &ev {
+                        OwnedSmodEvent::UiAction { mod_id, .. }
+                        | OwnedSmodEvent::ControllerAction { mod_id, .. } => mod_id,
+                    };
+                    if client_ids.contains(id) {
+                        mine.push(ev);
+                    } else {
+                        keep.push(ev);
+                    }
+                }
+                *q = keep;
+                mine
+            };
+            for ev in &mine {
+                self.smod_dispatch_owned(ev);
+            }
         }
         let actions: Vec<SmodAction> = {
             let mut q = host()
                 .pending_client_actions
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            if q.is_empty() {
-                return;
-            }
             std::mem::take(&mut *q)
         };
         for action in actions {
@@ -554,6 +684,62 @@ impl Game<'_> {
                 _ => {}
             }
         }
+        if !client_ids.is_empty() {
+            self.smod_tick_clients();
+        }
+    }
+
+    /// The ~20 Hz tick of the global client `.smod`s: runs on the window thread, with or
+    /// without a world open. Only client mods receive it; only UI/rumble actions are applied.
+    fn smod_tick_clients(&mut self) {
+        let due = {
+            let h = host();
+            let mut next = h
+                .client_tick_next
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let now = Instant::now();
+            if next.is_some_and(|n| now < n) {
+                false
+            } else {
+                *next = Some(now + std::time::Duration::from_millis(50));
+                true
+            }
+        };
+        if !due {
+            return;
+        }
+        let tick = host().client_tick.fetch_add(1, Ordering::Relaxed) + 1;
+        let ctx = self.smod_context();
+        let (actions, snap) = {
+            let mut rt = host()
+                .runtime
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let (_, actions) = rt.dispatch_scope(
+                &SmodEvent::Tick { tick },
+                &ctx,
+                None,
+                None,
+                DispatchScope::Client,
+            );
+            (actions, rt.ui.clone())
+        };
+        publish_ui_snapshot(snap);
+        let client_actions: Vec<SmodAction> = actions
+            .into_iter()
+            .filter(|a| {
+                matches!(
+                    a,
+                    SmodAction::Rumble { .. }
+                        | SmodAction::OpenScreen { .. }
+                        | SmodAction::CloseScreen
+                )
+            })
+            .collect();
+        if !client_actions.is_empty() {
+            self.smod_apply_actions(client_actions);
+        }
     }
 
     pub(in crate::game) fn smod_on_block_break(
@@ -566,19 +752,22 @@ impl Game<'_> {
             return;
         }
         let sneaking = self.keys.held(Mapping::Sneak);
-        let _ = self.smod_dispatch_and_apply(&SmodEvent::BlockBreak {
-            pos,
-            block,
-            tool,
-            sneaking,
-        });
+        let _ = self.smod_dispatch_and_apply(
+            &SmodEvent::BlockBreak {
+                pos,
+                block,
+                tool,
+                sneaking,
+            },
+            DispatchScope::World,
+        );
     }
 
     pub(in crate::game) fn smod_on_block_place(&mut self, pos: [i32; 3], block: &str) {
         if !has_active_mods() {
             return;
         }
-        let _ = self.smod_dispatch_and_apply(&SmodEvent::BlockPlace { pos, block });
+        let _ = self.smod_dispatch_and_apply(&SmodEvent::BlockPlace { pos, block }, DispatchScope::World);
     }
 
     pub(in crate::game) fn smod_on_item_use(
@@ -591,22 +780,28 @@ impl Game<'_> {
         }
         let count = self.held().map_or(1, |s| s.count.min(u32::from(u8::MAX)) as u8);
         let sneaking = self.keys.held(Mapping::Sneak);
-        self.smod_dispatch_and_apply(&SmodEvent::ItemUse {
-            item,
-            count,
-            sneaking,
-        })
+        self.smod_dispatch_and_apply(
+            &SmodEvent::ItemUse {
+                item,
+                count,
+                sneaking,
+            },
+            DispatchScope::World,
+        )
     }
 
     pub(in crate::game) fn smod_on_entity_hurt(&mut self, entity: &str, amount: f32) {
         if !has_active_mods() {
             return;
         }
-        let _ = self.smod_dispatch_and_apply(&SmodEvent::EntityHurt {
-            entity,
-            amount,
-            source: "minecraft:player_attack",
-        });
+        let _ = self.smod_dispatch_and_apply(
+            &SmodEvent::EntityHurt {
+                entity,
+                amount,
+                source: "minecraft:player_attack",
+            },
+            DispatchScope::World,
+        );
     }
 
     /// Handle `/smod reload`, `/smod list`, or any custom command registered by a `.smod`.
@@ -658,10 +853,13 @@ impl Game<'_> {
         if !has_active_mods() {
             return None;
         }
-        let handled = self.smod_dispatch_and_apply(&SmodEvent::Command {
-            command: name,
-            args: &args,
-        });
+        let handled = self.smod_dispatch_and_apply(
+            &SmodEvent::Command {
+                command: name,
+                args: &args,
+            },
+            DispatchScope::World,
+        );
         handled.then_some(true)
     }
 

@@ -5588,7 +5588,6 @@ impl Game<'_> {
         if !self.is_logical_server() {
             // Screen and other shared-host hooks can only stage payloads; publish them now.
             self.flush_shared_payloads();
-            self.smod_tick_client();
             self.tick_client_lead()?;
             if self.remote.is_some() {
                 return self.with_residency_tick(Self::tick_remote);
@@ -7075,7 +7074,7 @@ impl Game<'_> {
         // between worlds.
         lan::sync::forget_sync_data();
         lan::sync::forget_server_sources();
-        smod_runtime::unload();
+        smod_runtime::unload_world(&Self::game_dir());
         if !world_smods::running().is_empty() {
             let empty = std::collections::BTreeSet::new();
             if let Err(e) = self.reload_world_smods(&empty) {

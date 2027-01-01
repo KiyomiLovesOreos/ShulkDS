@@ -64,6 +64,8 @@ impl CallBridge {
 
 pub struct LuaModVm {
     pub mod_id: String,
+    /// Loaded globally as a client `.smod` (`side = "client"`): only gets client events.
+    pub client: bool,
     lua: Lua,
     bridge: Arc<Mutex<CallBridge>>,
     handlers: Arc<Mutex<HashMap<String, Vec<RegistryKey>>>>,
@@ -130,6 +132,7 @@ impl LuaModVm {
 
         Ok(Self {
             mod_id,
+            client: false,
             lua,
             bridge,
             handlers,

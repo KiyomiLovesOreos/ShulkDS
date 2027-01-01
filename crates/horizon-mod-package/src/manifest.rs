@@ -677,9 +677,11 @@ impl Manifest {
                 m.api
             ));
         }
-        if m.capabilities != [Capability::Registries] {
+        // A scripts/UI-only mod (a client `.smod`) declares no capabilities; one that adds
+        // registry content declares `registries` alone.
+        if !m.capabilities.is_empty() && m.capabilities != [Capability::Registries] {
             return Err(format!(
-                "{MANIFEST}: a content mod has capabilities = [\"registries\"]"
+                "{MANIFEST}: a content mod has capabilities = [\"registries\"] or none"
             ));
         }
         for (field, url) in [

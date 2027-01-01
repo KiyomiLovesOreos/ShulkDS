@@ -735,7 +735,11 @@ impl OptionsUi {
                     rows.push(ShulkdsOptRow {
                         label: m.title.clone(),
                         tooltip: desc,
-                        active: !self.in_world || m.native.is_some(),
+                        // Client `.smod`s switch live in a world; content and native mods
+                        // that need a restart wait for it.
+                        active: !self.in_world
+                            || m.native.is_some()
+                            || s.mods.client_smods.contains(&m.id),
                         preview_key: "",
                         icon: Some("item/command_block_minecart"),
                         badge: if enabled { Some("Active") } else { None },

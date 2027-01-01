@@ -72,6 +72,8 @@ impl WasmState {
 
 pub struct WasmModVm {
     pub mod_id: String,
+    /// Loaded globally as a client `.smod` (`side = "client"`): only gets client events.
+    pub client: bool,
     store: Store<WasmState>,
     instance: Instance,
 }
@@ -158,6 +160,7 @@ impl WasmModVm {
 
         Ok(Self {
             mod_id,
+            client: false,
             store,
             instance,
         })

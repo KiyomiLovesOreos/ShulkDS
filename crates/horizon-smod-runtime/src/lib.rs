@@ -31,13 +31,28 @@ const MAX_SMOD_WASM_BYTES: u64 = 16 << 20;
 pub struct LoadedSmodSource {
     pub id: String,
     pub path: PathBuf,
+    /// A global client `.smod` (`side = "client"` in its manifest): runs everywhere,
+    /// only receives client-scoped events and uses the global storage folder.
+    pub client: bool,
 }
 
 /// Manages all active Lua VMs, Wasm VMs, and registered UI for the currently open world.
+/// Which loaded mods receive an event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispatchScope {
+    /// Every loaded mod (load events, UI actions addressed to one mod by id).
+    All,
+    /// World smods only (the per-world set): server ticks, blocks, players.
+    World,
+    /// Client smods only (`side = "client"`): window-thread ticks and client UI.
+    Client,
+}
+
 #[derive(Default)]
 pub struct SmodRuntime {
     sources: Vec<LoadedSmodSource>,
     storage_dir: Option<PathBuf>,
+    client_storage_dir: Option<PathBuf>,
     lua_vms: Vec<LuaModVm>,
     wasm_vms: Vec<WasmModVm>,
     pub ui: UiRegistry,
@@ -85,18 +100,23 @@ impl SmodRuntime {
         self.sources.clear();
         self.errors.clear();
         self.storage_dir = None;
+        self.client_storage_dir = None;
     }
 
-    /// Discover and load all `.smod` packages whose IDs are in `enabled_smods`.
-    pub fn load_for_world(
+    /// Discover and load the world's `.smod` packages (`world_smods`) and the global client
+    /// `.smod` packages (`client_smods`, `side = "client"`).
+    pub fn load_scoped(
         &mut self,
         game_dir: &Path,
-        enabled_smods: &BTreeSet<String>,
+        world_smods: &BTreeSet<String>,
+        client_smods: &BTreeSet<String>,
         world_storage_dir: Option<PathBuf>,
+        client_storage_dir: Option<PathBuf>,
     ) -> Vec<SmodAction> {
         self.unload();
         self.storage_dir = world_storage_dir;
-        if enabled_smods.is_empty() {
+        self.client_storage_dir = client_storage_dir;
+        if world_smods.is_empty() && client_smods.is_empty() {
             return Vec::new();
         }
 
@@ -116,16 +136,38 @@ impl SmodRuntime {
                 continue;
             };
             let id = pkg.manifest.id;
-            if enabled_smods.contains(&id) && seen.insert(id.clone()) {
-                sources.push(LoadedSmodSource { id, path });
+            let client = if world_smods.contains(&id) {
+                false
+            } else if client_smods.contains(&id)
+                && pkg.manifest.side == horizon_mod_package::manifest::Side::Client
+                && !pkg.manifest.capabilities.contains(&horizon_mod_package::Capability::Registries)
+            {
+                true
+            } else {
+                continue;
+            };
+            if seen.insert(id.clone()) {
+                sources.push(LoadedSmodSource { id, path, client });
             }
         }
         self.load_sources(sources)
     }
 
+    /// Discover and load all world `.smod` packages whose IDs are in `enabled_smods`.
+    pub fn load_for_world(
+        &mut self,
+        game_dir: &Path,
+        enabled_smods: &BTreeSet<String>,
+        world_storage_dir: Option<PathBuf>,
+    ) -> Vec<SmodAction> {
+        let empty = BTreeSet::new();
+        self.load_scoped(game_dir, enabled_smods, &empty, world_storage_dir, None)
+    }
+
     /// Load an explicit list of `.smod` package paths (used by tests and hot-reload).
     pub fn load_sources(&mut self, sources: Vec<LoadedSmodSource>) -> Vec<SmodAction> {
         let storage_dir = self.storage_dir.clone();
+        let client_storage_dir = self.client_storage_dir.clone();
         self.lua_vms.clear();
         self.wasm_vms.clear();
         self.ui.clear();
@@ -139,10 +181,16 @@ impl SmodRuntime {
                         log::info!("ShulkDS smod {}: loaded declarative UI {file_name}", src.id);
                         self.ui.apply_declarative_file(&src.id, ui_file);
                     }
+                    let scope_dir = if src.client {
+                        client_storage_dir.as_deref()
+                    } else {
+                        storage_dir.as_deref()
+                    };
                     if !extras.lua_scripts.is_empty() {
-                        let storage = ModStorage::open(storage_dir.as_deref(), &src.id);
+                        let storage = ModStorage::open(scope_dir, &src.id);
                         match LuaModVm::new(src.id.clone(), &extras.lua_scripts, storage) {
-                            Ok(vm) => {
+                            Ok(mut vm) => {
+                                vm.client = src.client;
                                 log::info!(
                                     "ShulkDS smod {}: loaded {} Lua script(s)",
                                     src.id,
@@ -157,9 +205,10 @@ impl SmodRuntime {
                         }
                     }
                     if let Some(wasm_bytes) = extras.wasm_bytes {
-                        let storage = ModStorage::open(storage_dir.as_deref(), &src.id);
+                        let storage = ModStorage::open(scope_dir, &src.id);
                         match WasmModVm::new(src.id.clone(), &wasm_bytes, storage) {
-                            Ok(vm) => {
+                            Ok(mut vm) => {
+                                vm.client = src.client;
                                 log::info!(
                                     "ShulkDS smod {}: loaded Wasm module ({} bytes)",
                                     src.id,
@@ -200,13 +249,33 @@ impl SmodRuntime {
         blocks: Option<BlockReader<'_>>,
         properties: Option<BlockPropertyReader<'_>>,
     ) -> (bool, Vec<SmodAction>) {
+        self.dispatch_scope(event, ctx, blocks, properties, DispatchScope::All)
+    }
+
+    /// Dispatch an event to the loaded mods that `scope` selects.
+    pub fn dispatch_scope(
+        &mut self,
+        event: &SmodEvent<'_>,
+        ctx: &SmodContext,
+        blocks: Option<BlockReader<'_>>,
+        properties: Option<BlockPropertyReader<'_>>,
+        scope: DispatchScope,
+    ) -> (bool, Vec<SmodAction>) {
         if self.lua_vms.is_empty() && self.wasm_vms.is_empty() {
             return (false, Vec::new());
         }
+        let want = |client: bool| match scope {
+            DispatchScope::All => true,
+            DispatchScope::World => !client,
+            DispatchScope::Client => client,
+        };
         let mut handled = false;
         let mut all_actions = Vec::new();
 
         for vm in &mut self.lua_vms {
+            if !want(vm.client) {
+                continue;
+            }
             match vm.dispatch(event, ctx, &mut self.ui, blocks, properties) {
                 Ok((h, actions)) => {
                     handled |= h;
@@ -218,6 +287,9 @@ impl SmodRuntime {
             }
         }
         for vm in &mut self.wasm_vms {
+            if !want(vm.client) {
+                continue;
+            }
             match vm.dispatch(event, ctx, &mut self.ui, blocks, properties) {
                 Ok((h, actions)) => {
                     handled |= h;
@@ -492,6 +564,7 @@ mod tests {
         let _ = rt.load_sources(vec![LoadedSmodSource {
             id: "arcane".into(),
             path: smod.clone(),
+            client: false,
         }]);
         assert_eq!(rt.ui.huds.len(), 1);
         assert_eq!(rt.ui.bottom_tabs.len(), 1);
@@ -532,6 +605,7 @@ mod tests {
         let _ = rt2.load_sources(vec![LoadedSmodSource {
             id: "arcane".into(),
             path: smod,
+            client: false,
         }]);
         let (_, actions2) = rt2.dispatch(
             &SmodEvent::ItemUse {
@@ -576,6 +650,7 @@ mod tests {
         let load_actions = rt.load_sources(vec![LoadedSmodSource {
             id: "wasm_demo".into(),
             path: smod,
+            client: false,
         }]);
         assert!(load_actions
             .iter()

@@ -41,6 +41,10 @@ pub struct ModList {
     pub installed: Vec<Installed>,
     /// What the Mods screen's panel shows of each installed mod, by id.
     pub info: BTreeMap<String, ModInfo>,
+    /// Ids of the installed `.smod` mods whose manifest says `side = "client"`: global
+    /// client mods, listed on the Mods page and toggled through `enabled` like content mods
+    /// (every other `.smod` is per-world and stays off this list).
+    pub client_smods: BTreeSet<String>,
     /// Android: which game runs and which the next start runs, above the mods.
     pub native_game: Option<NativeGame>,
 }
@@ -464,6 +468,7 @@ impl ModList {
             wasm_memory_cap_mib,
             installed: Vec::new(),
             info: BTreeMap::new(),
+            client_smods: BTreeSet::new(),
             native_game: None,
         }
     }

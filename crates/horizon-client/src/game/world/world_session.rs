@@ -160,7 +160,14 @@ impl Game<'_> {
                 );
                 self.reload_world_smods(&opts.smods)?;
             }
-            super::smod_runtime::load_for_world(&Self::game_dir(), Some(folder), &opts.smods);
+            let client_smods =
+                super::world_smods::client_smod_ids(&Self::game_dir(), &self.applied_mods());
+            super::smod_runtime::load_for_world(
+                &Self::game_dir(),
+                Some(folder),
+                &opts.smods,
+                &client_smods,
+            );
         } else {
             let needed = super::world_smods::recorded(folder);
             if !needed.is_empty() {
@@ -197,7 +204,14 @@ impl Game<'_> {
                 );
                 self.reload_world_smods(&needed)?;
             }
-            super::smod_runtime::load_for_world(&Self::game_dir(), Some(folder), &needed);
+            let client_smods =
+                super::world_smods::client_smod_ids(&Self::game_dir(), &self.applied_mods());
+            super::smod_runtime::load_for_world(
+                &Self::game_dir(),
+                Some(folder),
+                &needed,
+                &client_smods,
+            );
         }
         world_loading::world_data_used();
         if self.defer_world_entry(PendingWorldEntry::Local {

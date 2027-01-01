@@ -82,8 +82,10 @@ pub fn content_packages_with_snapshot<'a>(
 }
 
 /// Content package selection with an explicit per-world `.smod` allowlist.
-/// `.smod` packages are ONLY selected when their id is in `world_smods` (or explicit `--dev-mod`),
-/// never from the global `enabled` (`horizon-mods.txt`) set.
+/// A world `.smod` (`side = "both"` or `"server"`) is ONLY selected when its id is in
+/// `world_smods` (or an explicit `--dev-mod`), never from the global `enabled` set.
+/// A client `.smod` (`side = "client"`) is global instead: selected from `enabled`
+/// (`horizon-mods.txt`), like a content mod.
 pub fn content_packages_with_snapshot_and_smods<'a>(
     game_dir: &Path,
     enabled: &'a BTreeSet<String>,
@@ -109,7 +111,7 @@ pub fn content_packages_with_snapshot_and_smods<'a>(
             },
             None => Arc::new(Package::read(&path).ok()?),
         };
-        let is_enabled = if smod {
+        let is_enabled = if smod && package.manifest.side != crate::manifest::Side::Client {
             world_smods.contains(&package.manifest.id)
         } else {
             enabled.contains(&package.manifest.id)

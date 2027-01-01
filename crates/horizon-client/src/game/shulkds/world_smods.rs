@@ -1,9 +1,10 @@
-//! Per-world ShulkDS `.smod` loader and lifecycle manager.
+//! Per-world ShulkDS `.smod` loader and lifecycle manager, and the client `.smod` list.
 //!
-//! ShulkDS `.smod` mods can ONLY be enabled per world from the Mods screen in the
-//! More section when creating or editing a world. They are never enabled globally
-//! through `Options > Mods` or `horizon-mods.txt`, and are automatically unloaded
-//! back to the base/global mod set when leaving a world.
+//! A `.smod` whose manifest says `side = "client"` is a client mod: global, listed on the
+//! ShulkDS Mods page (`Options > Mods`), toggled through `horizon-mods.txt` and active
+//! everywhere without a world. Any other `.smod` (`side` `both`, `server` or unset) is a
+//! world mod: enabled only per world from the Mods screen in the More section when creating
+//! or editing a world, never through `Options > Mods`, and unloaded on leaving the world.
 
 use super::{Game, Progress, load_resources, mods, packs};
 use horizon_client::{Result, hud::HudBatch};
@@ -89,7 +90,49 @@ pub(in crate::game) fn record(folder: &str, smods: &BTreeSet<String>) -> bool {
     }
 }
 
-/// Scan `horizon-mods/` and `smods/` in `game_dir` for installed `.smod` packages.
+/// Why a `side = "client"` `.smod` cannot load (client mods are scripts/UI only).
+pub(in crate::game) fn client_smod_problem(manifest: &horizon_mod_package::Manifest) -> Option<String> {
+    if manifest
+        .capabilities
+        .contains(&horizon_mod_package::Capability::Registries)
+    {
+        return Some(
+            "client .smod mods are scripts and UI only (no registries capability); use side = \"both\" for a world mod".to_owned(),
+        );
+    }
+    None
+}
+
+/// The enabled client `.smod` IDs (`side = "client"`) among `horizon-mods/` and `smods/`.
+pub(in crate::game) fn client_smod_ids(
+    game_dir: &Path,
+    enabled: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let mut paths = horizon_mod_package::find(&game_dir.join(horizon_mod_package::mod_list::DIR));
+    let smods_dir = game_dir.join("smods");
+    if smods_dir.is_dir() {
+        paths.extend(horizon_mod_package::find(&smods_dir));
+    }
+    let mut out = BTreeSet::new();
+    for path in paths {
+        if !horizon_mod_package::is_smod(&path) {
+            continue;
+        }
+        let Ok(pkg) = horizon_mod_package::Package::read(&path) else {
+            continue;
+        };
+        let m = &pkg.manifest;
+        if m.side == horizon_mod_package::manifest::Side::Client
+            && enabled.contains(&m.id)
+            && client_smod_problem(m).is_none()
+        {
+            out.insert(m.id.clone());
+        }
+    }
+    out
+}
+
+/// Scan `horizon-mods/` and `smods/` in `game_dir` for installed world `.smod` packages.
 pub(in crate::game) fn installed(game_dir: &Path) -> Vec<InstalledSmod> {
     let mut paths = horizon_mod_package::find(&game_dir.join(horizon_mod_package::mod_list::DIR));
     let smods_dir = game_dir.join("smods");
@@ -109,6 +152,10 @@ pub(in crate::game) fn installed(game_dir: &Path) -> Vec<InstalledSmod> {
             continue;
         }
         let m = pkg.manifest;
+        // Client `.smod`s live on the ShulkDS Mods page, not the world mod list.
+        if m.side == horizon_mod_package::manifest::Side::Client {
+            continue;
+        }
         if !seen.insert(m.id.clone()) {
             continue;
         }
