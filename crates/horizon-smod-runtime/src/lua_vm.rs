@@ -1139,6 +1139,25 @@ fn install_shulk_api(
     }
     shulk.set("input", input).map_err(|e| e.to_string())?;
 
+    // shulk.render.*
+    let render = lua.create_table().map_err(|e| e.to_string())?;
+    {
+        let b = Arc::clone(bridge);
+        render
+            .set(
+                "set_connected_textures",
+                lua.create_function(move |_, enabled: bool| {
+                    b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_action(SmodAction::SetConnectedTextures { enabled });
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    shulk.set("render", render).map_err(|e| e.to_string())?;
+
     lua.globals()
         .set("shulk", shulk)
         .map_err(|e| e.to_string())?;

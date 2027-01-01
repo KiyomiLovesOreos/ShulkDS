@@ -891,6 +891,7 @@ impl Game<'_> {
                     SmodAction::Rumble { .. }
                         | SmodAction::OpenScreen { .. }
                         | SmodAction::CloseScreen
+                        | SmodAction::SetConnectedTextures { .. }
                 )
             })
             .collect();
@@ -1077,6 +1078,12 @@ impl Game<'_> {
                 SmodAction::ResetFallDistance => {
                     if let Some(p) = self.player.as_mut() {
                         p.fall_distance = 0.0;
+                    }
+                }
+                SmodAction::SetConnectedTextures { enabled } => {
+                    horizon_client_render::connected::set_textures_enabled(enabled);
+                    if self.renderer.is_some() {
+                        self.all_sections_changed();
                     }
                 }
                 SmodAction::PlaySound {

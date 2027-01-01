@@ -3914,6 +3914,7 @@ impl Mesher<'_> {
                             // connected textures.
                             if state.pane
                                 && !connected.is_empty()
+                                && crate::connected::textures_enabled()
                                 && let Some(dy) = match face.quad.facing {
                                     ModelDirection::Up => Some(1),
                                     ModelDirection::Down => Some(-1),
@@ -4130,6 +4131,9 @@ impl Mesher<'_> {
             .fusion
             .filter(|_| better_grass.is_none() && modded.is_none())
             .and_then(|rule| {
+                if !crate::connected::textures_enabled() {
+                    return None;
+                }
                 fusion.pick(
                     rule,
                     id,
@@ -4161,7 +4165,7 @@ impl Mesher<'_> {
             Pick::Tile(tile)
         } else if let Some(pick) = fused {
             pick
-        } else if connected.is_empty() {
+        } else if connected.is_empty() || !crate::connected::textures_enabled() {
             Pick::Keep
         } else {
             let tints = &*tints;

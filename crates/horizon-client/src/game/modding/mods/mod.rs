@@ -2133,6 +2133,10 @@ impl Game<'_> {
                     &Self::game_dir(),
                     &enabled,
                 );
+                // A client `.smod` can carry assets (a resource-pack format, textures):
+                // reload resources so switching it off drops its rules and switching it
+                // on brings them back, without a world relaunch.
+                self.reload_packs();
             }
             return;
         }

@@ -14,6 +14,21 @@ use horizon_optifine::ctm::{
 use horizon_world::block_state_properties::BlockProperties;
 use horizon_world::registry::{BlockRegistry, BlockStateId};
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Whether connected textures are drawn at all (a client mod may turn them off with
+/// `shulk.render.set_connected_textures(false)`). On by default, as without a toggle.
+static ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Whether packs' connected textures (OptiFine CTM, Fusion) are drawn right now.
+pub fn textures_enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+/// Turn connected textures on or off; remesh the world to show the change.
+pub fn set_textures_enabled(enabled: bool) {
+    ENABLED.store(enabled, Ordering::Relaxed);
+}
 
 /// A tile as the mesher draws it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -194,14 +209,27 @@ impl ConnectedTextures {
                         Tile::Texture(path) => {
                             // A tile among the textures is that sprite, under its own name.
                             let layer = match sprite_name(path) {
-                                name if name != *path => sprites.insert(&name)?,
-                                _ => sprites.insert_file(path)?,
+                                name if name != *path => sprites.insert(&name),
+                                _ => sprites.insert_file(path),
                             };
-                            Ok(TileLayer::Layer {
-                                layer: u16::try_from(layer)?,
-                                translucent: sprites.translucent[layer as usize],
-                                opaque: sprites.opaque[layer as usize],
-                            })
+                            match layer.and_then(|layer| Ok(u16::try_from(layer)?)) {
+                                Ok(layer) => Ok(TileLayer::Layer {
+                                    layer,
+                                    translucent: sprites.translucent[layer as usize],
+                                    opaque: sprites.opaque[layer as usize],
+                                }),
+                                Err(e) => {
+                                    // A tile file the pack does not ship (some packs name the
+                                    // block's own texture as a tile, expecting the original
+                                    // sprite there): keep the rule, that tile stays the
+                                    // face's default, as OptiFine's missing tile does.
+                                    log::warn!(
+                                        "Horizon: connected textures {}: tile {path}: {e}; using the default texture",
+                                        rule.path
+                                    );
+                                    Ok(TileLayer::Default)
+                                }
+                            }
                         }
                     })
                     .collect::<crate::Result<Vec<_>>>();

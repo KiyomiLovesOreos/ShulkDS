@@ -428,6 +428,9 @@ impl RenderAssets {
         } else {
             Vec::new()
         };
+        if !ctm_rules.is_empty() {
+            log::info!("Horizon: connected textures: {} rule(s)", ctm_rules.len());
+        }
         sprites.keep_apart(crate::connected::ConnectedTextures::matched_sprites(
             &ctm_rules,
         ));

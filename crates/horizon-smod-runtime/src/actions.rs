@@ -188,6 +188,10 @@ pub enum SmodAction {
         screen: ModScreenDef,
     },
     CloseScreen,
+    /// Turn packs' connected textures (OptiFine CTM, Fusion) on or off for this client.
+    SetConnectedTextures {
+        enabled: bool,
+    },
 }
 
 fn default_true() -> bool {
