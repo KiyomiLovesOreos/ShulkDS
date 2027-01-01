@@ -179,6 +179,9 @@ impl Game<'_> {
         partial: f32,
         out: &mut Vec<Vertex>,
     ) {
+        if crate::game::first_person_model::cancels_hand() {
+            return;
+        }
         if mod_api::__private::listened(mod_api::HookId::RenderArm) {
             let eye = self.eye_position().unwrap_or_default();
             let mut draw = BlockEntityDraw::posed(
@@ -358,6 +361,10 @@ impl Game<'_> {
         }
         for (i, (hand, item)) in Hand::BOTH.into_iter().zip(items).enumerate() {
             if !shown[i] || both_up_idx.is_some() {
+                continue;
+            }
+            // First-person body with its own arms draws them on the body model instead.
+            if crate::game::first_person_model::cancels_hand() {
                 continue;
             }
             let scale = item.as_ref().map_or(1.0, |stack| {

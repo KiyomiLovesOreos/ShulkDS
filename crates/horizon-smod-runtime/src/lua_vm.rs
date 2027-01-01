@@ -7,7 +7,10 @@
 //!   preventing infinite loops from freezing the game loop.
 
 use crate::{
-    actions::{BlockPropertyReader, BlockReader, MAX_ACTIONS_PER_CALL, SmodAction, SmodContext, SmodEvent},
+    actions::{
+        BlockPropertyReader, BlockReader, FirstPersonBodyOptions, MAX_ACTIONS_PER_CALL, SmodAction,
+        SmodContext, SmodEvent,
+    },
     storage::ModStorage,
     ui::{
         BottomTabDef, ControllerActionDef, HudOverlayDef, ModScreenDef, RadialEntryDef, UiRegistry,
@@ -1150,6 +1153,22 @@ fn install_shulk_api(
                     b.lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .push_action(SmodAction::SetConnectedTextures { enabled });
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?,
+            )
+            .map_err(|e| e.to_string())?;
+    }
+    {
+        let b = Arc::clone(bridge);
+        render
+            .set(
+                "set_first_person_body",
+                lua.create_function(move |lua, val: LuaValue| {
+                    let options: FirstPersonBodyOptions = lua.from_value(val)?;
+                    b.lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push_action(SmodAction::SetFirstPersonBody(options));
                     Ok(())
                 })
                 .map_err(|e| e.to_string())?,

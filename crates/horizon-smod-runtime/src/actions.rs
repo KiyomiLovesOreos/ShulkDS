@@ -192,6 +192,29 @@ pub enum SmodAction {
     SetConnectedTextures {
         enabled: bool,
     },
+    /// The built-in first-person body (First Person Model): the own model in first person.
+    SetFirstPersonBody(FirstPersonBodyOptions),
+}
+
+/// Options for `shulk.render.set_first_person_body`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct FirstPersonBodyOptions {
+    /// Draw the own player body in first person.
+    #[serde(default)]
+    pub enabled: bool,
+    /// How far back the body stands, in blocks (0 = none, 0.15 small, 0.25 normal, 0.35 large).
+    #[serde(default = "default_fpb_back")]
+    pub back: f32,
+    /// Show the body while riding.
+    #[serde(default = "default_true")]
+    pub riding: bool,
+    /// Move further back when looking down.
+    #[serde(default = "default_true")]
+    pub lean_back: bool,
+}
+
+fn default_fpb_back() -> f32 {
+    0.25
 }
 
 fn default_true() -> bool {

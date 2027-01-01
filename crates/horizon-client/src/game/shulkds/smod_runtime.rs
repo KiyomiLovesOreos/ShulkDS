@@ -214,12 +214,16 @@ pub(in crate::game) fn load_for_world(
         .clear();
 
     if smod_ids.is_empty() && client_smods.is_empty() {
+        crate::game::first_person_model::set_settings(Default::default());
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
         return;
     }
 
+    // A client mod's engine feature starts from its default on every runtime load; the mod's
+    // own load event re-applies its saved settings.
+    crate::game::first_person_model::set_settings(Default::default());
     let data_dir = world_storage_dir(game_dir, world_folder);
     let client_dir = game_dir.join("smod-data");
     let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
@@ -892,6 +896,7 @@ impl Game<'_> {
                         | SmodAction::OpenScreen { .. }
                         | SmodAction::CloseScreen
                         | SmodAction::SetConnectedTextures { .. }
+                        | SmodAction::SetFirstPersonBody(..)
                 )
             })
             .collect();
@@ -1085,6 +1090,16 @@ impl Game<'_> {
                     if self.renderer.is_some() {
                         self.all_sections_changed();
                     }
+                }
+                SmodAction::SetFirstPersonBody(options) => {
+                    crate::game::first_person_model::set_settings(
+                        crate::game::first_person_model::Settings {
+                            enabled: options.enabled,
+                            back: options.back,
+                            riding: options.riding,
+                            lean_back: options.lean_back,
+                        },
+                    );
                 }
                 SmodAction::PlaySound {
                     sound,

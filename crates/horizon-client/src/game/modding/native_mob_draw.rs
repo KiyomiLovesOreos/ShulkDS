@@ -187,9 +187,11 @@ impl Game<'_> {
 
     /// Ask before the local player's span is classified as world-visible or shadow-only.
     pub(super) fn first_person_body(&self, partial: f32) -> Option<FirstPersonBody> {
+        crate::game::first_person_model::set_shown(false);
+        let builtin = crate::game::first_person_model::enabled();
         if self.own_body_in_view()
             || self.spectator()
-            || !mod_api::__private::listened(HookId::RenderFirstPersonBody)
+            || (!mod_api::__private::listened(HookId::RenderFirstPersonBody) && !builtin)
             || !self
                 .player
                 .as_ref()
@@ -204,10 +206,16 @@ impl Game<'_> {
             partial,
         );
         let mut body = FirstPersonBody::default();
-        self.native_render_first_person_body(&player, self.riding.is_some(), &mut body);
+        // Built-in first-person body from a client `.smod` (`shulk.render.set_first_person_body`).
+        let builtin_shown =
+            builtin && crate::game::first_person_model::apply(&player, self.riding.is_some(), &mut body);
+        if mod_api::__private::listened(HookId::RenderFirstPersonBody) {
+            self.native_render_first_person_body(&player, self.riding.is_some(), &mut body);
+        }
         if !body.offset.into_iter().all(f32::is_finite) {
             body.offset = [0.0; 3];
         }
+        crate::game::first_person_model::set_shown(builtin_shown && body.show);
         body.show.then_some(body)
     }
 
