@@ -153,6 +153,31 @@ impl Game<'_> {
         // Per-world ShulkDS `.smod` loading: smods are strictly per-world (never global).
         // Opening or creating a world reloads resources in-place for that world's smod set.
         if let Some(opts) = create {
+            // The Create World Mods screen staged the world mods' configs in
+            // `smod-data/.new-world/`: they are this world's settings now.
+            let staging = Self::game_dir().join("smod-data").join(".new-world");
+            if staging.is_dir() {
+                let dest = std::env::current_dir()
+                    .unwrap_or_default()
+                    .join("saves")
+                    .join(folder)
+                    .join("smod-data");
+                if let Err(e) = std::fs::create_dir_all(&dest) {
+                    log::warn!("ShulkDS: staging smod settings for {folder}: {e}");
+                }
+                if let Ok(entries) = std::fs::read_dir(&staging) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if !path.is_file() {
+                            continue;
+                        }
+                        if let Some(name) = path.file_name() {
+                            let _ = std::fs::copy(&path, dest.join(name));
+                        }
+                    }
+                }
+                let _ = std::fs::remove_dir_all(&staging);
+            }
             if opts.smods != super::world_smods::running() {
                 log::info!(
                     "ShulkDS: creating {folder} with per-world smods {:?}",

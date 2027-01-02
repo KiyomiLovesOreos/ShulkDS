@@ -96,6 +96,9 @@ enum HitAct {
     OpenCreateWorldMods,
     OpenEditWorldMods,
     WorldModToggle(usize),
+    WorldModConfig(usize),
+    WorldModConfigBack,
+    WorldModConfigWidget(usize),
     WorldModDone,
     WorldModCancel,
     UpdateAction(u8),
@@ -123,6 +126,8 @@ pub(super) struct ShulkdsTitleState {
     edit_tab: u8,
     world_mods_target: Option<WorldModsTarget>,
     world_mods_selected: std::collections::BTreeSet<String>,
+    /// The world `.smod` whose config page is open on the World Mods screen.
+    world_mods_config: Option<String>,
     max_scroll: f32,
     scroll_rect: Option<[f32; 4]>,
     drag_start_y: Option<f32>,
@@ -150,6 +155,11 @@ impl ShulkdsTitleState {
                 h = h.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(*b);
             }
         }
+        if let Some(id) = &self.world_mods_config {
+            for b in id.as_bytes() {
+                h = h.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ u64::from(*b);
+            }
+        }
         h ^ (u64::from(self.pointer_down) << 63)
             ^ (u64::from(self.top_create_origin.is_some()) << 62)
             ^ (u64::from(self.world_mods_target.is_some()) << 61)
@@ -166,6 +176,7 @@ impl Default for ShulkdsTitleState {
             edit_tab: 0,
             world_mods_target: None,
             world_mods_selected: Default::default(),
+            world_mods_config: None,
             max_scroll: 0.0,
             scroll_rect: None,
             drag_start_y: None,
@@ -4709,6 +4720,10 @@ impl Game<'_> {
         bw: f32,
         bh: f32,
     ) {
+        if let Some(id) = self.shulkds_title.world_mods_config.clone() {
+            self.draw_bottom_title_world_mods_config(batch, bx, by, bw, bh, &id);
+            return;
+        }
         let header_title = match &self.shulkds_title.world_mods_target {
             Some(WorldModsTarget::Edit { name, .. }) if !name.is_empty() => {
                 format!("Mods: {name}")
@@ -4767,6 +4782,7 @@ impl Game<'_> {
         let list_h = (recess_h - recess_pad * 2.0).max(24.0);
 
         let entries = super::world_smods::installed(&Self::game_dir());
+        let configs = super::smod_runtime::smod_config_pages();
         let row_h = 22.0;
         let gap = 3.0;
         let total_h = if entries.is_empty() {
@@ -4807,27 +4823,52 @@ impl Game<'_> {
                 } else {
                     Some(ACCENT_SILVER)
                 };
+                // An enabled mod with a config page gets an arrow side button that
+                // opens its settings (edited before the world opens).
+                let has_config = on && configs.contains_key(&m.id);
+                let arrow_w = if has_config {
+                    (row_h + 4.0).min(list_w * 0.3)
+                } else {
+                    0.0
+                };
+                let arrow_gap = if has_config { 3.0 } else { 0.0 };
+                let btn_w = list_w - arrow_w - arrow_gap;
                 let label = format!("{} {}: {}", m.name, m.version, state_str);
                 let hit_before = self.shulkds_title.hits.len();
                 self.draw_title_pill_btn(
                     batch,
                     bx,
                     by,
-                    [list_x, ry, list_w, row_h],
+                    [list_x, ry, btn_w, row_h],
                     &label,
                     accent,
                     true,
                     on,
                     HitAct::WorldModToggle(idx),
                 );
-                for hit in &mut self.shulkds_title.hits[hit_before..] {
-                    hit.rect = Self::clipped_list_hit_rect(
-                        [list_x, ry, list_w, row_h],
+                if has_config {
+                    self.draw_title_pill_btn(
+                        batch,
                         bx,
                         by,
-                        list_y,
-                        list_h,
+                        [list_x + btn_w + arrow_gap, ry, arrow_w, row_h],
+                        ">",
+                        Some(ACCENT_VIOLET),
+                        true,
+                        false,
+                        HitAct::WorldModConfig(idx),
                     );
+                }
+                // Clip each hit (the row's own button, its config arrow) to the
+                // recess: intersecting keeps the arrow's narrower rect its own.
+                let clip = [list_x - bx, list_y - by, list_w, list_h];
+                for hit in &mut self.shulkds_title.hits[hit_before..] {
+                    let r = hit.rect;
+                    let x0 = r[0].max(clip[0]);
+                    let x1 = (r[0] + r[2]).min(clip[0] + clip[2]);
+                    let y0 = r[1].max(clip[1]);
+                    let y1 = (r[1] + r[3]).min(clip[1] + clip[3]);
+                    hit.rect = [x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)];
                 }
             }
         }
@@ -4858,6 +4899,197 @@ impl Game<'_> {
             true,
             false,
             HitAct::WorldModCancel,
+        );
+    }
+
+    /// The World Mods screen's config view: one enabled world mod's settings
+    /// (its `shulk.ui.set_config` page), edited before the world opens.
+    fn draw_bottom_title_world_mods_config(
+        &mut self,
+        batch: &mut HudBatch,
+        bx: f32,
+        by: f32,
+        bw: f32,
+        bh: f32,
+        id: &str,
+    ) {
+        use horizon_client_render::options_ui::SmodConfigWidget as W;
+        let pages = super::smod_runtime::smod_config_pages();
+        let page = pages.get(id).cloned();
+        let title = page
+            .as_ref()
+            .map(|p| p.title.clone())
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| format!("{id} Settings"));
+        let widgets = page.map(|p| p.widgets).unwrap_or_default();
+        let outer_pad = 6.0;
+        let panel_pad = 8.0;
+        let recess_pad = 7.0;
+        let sb_w = 5.0;
+        let sb_gap = 4.0;
+        let (ox, oy, ow, oh) = (
+            bx + outer_pad,
+            by + outer_pad,
+            (bw - outer_pad * 2.0).max(120.0),
+            (bh - outer_pad * 2.0).max(100.0),
+        );
+        self.draw_title_lce_panel(batch, [ox, oy, ow, oh]);
+        let ix = ox + panel_pad;
+        let iw = (ow - panel_pad * 2.0).max(80.0);
+        let (title_fit, ts) = self.fit_text_width(&title, iw, 1.0);
+        batch.text_scaled(
+            &self.gui.atlas,
+            &title_fit,
+            ix + 1.0,
+            oy + panel_pad + 1.0,
+            ts,
+            rgba(52, 52, 56, 255),
+            false,
+        );
+        let sub = "Saved for this world's copy of the mod";
+        let (sub_fit, ss) = self.fit_text_width(sub, iw, 0.78);
+        batch.text_scaled(
+            &self.gui.atlas,
+            &sub_fit,
+            ix + 1.0,
+            oy + panel_pad + 12.0,
+            ss,
+            rgba(88, 88, 94, 255),
+            false,
+        );
+        let dock_h = 19.0;
+        let dock_y = oy + oh - dock_h - panel_pad;
+        let recess_y = oy + panel_pad + 23.0;
+        let recess_h = (dock_y - recess_y - 5.0).max(40.0);
+        self.shulkds_title.scroll_rect = Some([ix - bx, recess_y - by, iw, recess_h]);
+        self.draw_title_lce_recess(batch, [ix, recess_y, iw, recess_h]);
+        let list_x = ix + recess_pad;
+        let list_y = recess_y + recess_pad;
+        let list_w = (iw - recess_pad * 2.0 - sb_w - sb_gap).max(40.0);
+        let list_h = (recess_h - recess_pad * 2.0).max(24.0);
+        let row_h = 20.0;
+        let gap = 3.0;
+        let total_h = if widgets.is_empty() {
+            0.0
+        } else {
+            widgets.len() as f32 * (row_h + gap) - gap
+        };
+        let max_scroll = (total_h - list_h).max(0.0);
+        self.shulkds_title.max_scroll = max_scroll;
+        self.shulkds_title.mods_scroll = self.shulkds_title.mods_scroll.clamp(0.0, max_scroll);
+        let scroll = self.shulkds_title.mods_scroll;
+        let clip_start = batch.vertices.len();
+        if widgets.is_empty() {
+            let msg = "This mod has no settings on this page.";
+            let (mfit, ms) = self.fit_text_width(msg, list_w - 10.0, 0.80);
+            let mw = HudBatch::text_width(&self.gui.atlas, &mfit) * ms;
+            batch.text_scaled(
+                &self.gui.atlas,
+                &mfit,
+                list_x + (list_w - mw) * 0.5,
+                list_y + 8.0,
+                ms,
+                TEXT_MUTED,
+                true,
+            );
+        } else {
+            for (wi, w) in widgets.iter().enumerate() {
+                let ry = list_y + wi as f32 * (row_h + gap) - scroll;
+                if ry + row_h <= list_y || ry >= list_y + list_h {
+                    continue;
+                }
+                let hit_before = self.shulkds_title.hits.len();
+                match w {
+                    W::Label(text) => {
+                        let (fit, sc) = self.fit_text_width(text, list_w - 4.0, 0.85);
+                        batch.text_scaled(
+                            &self.gui.atlas,
+                            &fit,
+                            list_x + 2.0,
+                            ry + (row_h - 8.0 * sc) * 0.5,
+                            sc,
+                            TEXT_MUTED,
+                            true,
+                        );
+                    }
+                    W::Toggle { label, value, .. } => {
+                        let text = format!("{label}: {}", if *value { "ON" } else { "OFF" });
+                        let accent = if *value {
+                            Some(ACCENT_GREEN)
+                        } else {
+                            Some(ACCENT_SILVER)
+                        };
+                        self.draw_title_pill_btn(
+                            batch,
+                            bx,
+                            by,
+                            [list_x, ry, list_w, row_h],
+                            &text,
+                            accent,
+                            true,
+                            *value,
+                            HitAct::WorldModConfigWidget(wi),
+                        );
+                    }
+                    W::Button { label, .. } => {
+                        self.draw_title_pill_btn(
+                            batch,
+                            bx,
+                            by,
+                            [list_x, ry, list_w, row_h],
+                            label,
+                            Some(ACCENT_BLUE),
+                            true,
+                            false,
+                            HitAct::WorldModConfigWidget(wi),
+                        );
+                    }
+                    W::Slider {
+                        label,
+                        value,
+                        suffix,
+                        ..
+                    } => {
+                        let text = format!("{label}: {value:.2}{suffix}");
+                        self.draw_title_pill_btn(
+                            batch,
+                            bx,
+                            by,
+                            [list_x, ry, list_w, row_h],
+                            &text,
+                            Some(ACCENT_AMBER),
+                            true,
+                            false,
+                            HitAct::WorldModConfigWidget(wi),
+                        );
+                    }
+                }
+                // Clip each hit (the row's own button, its config arrow) to the
+                // recess: intersecting keeps the arrow's narrower rect its own.
+                let clip = [list_x - bx, list_y - by, list_w, list_h];
+                for hit in &mut self.shulkds_title.hits[hit_before..] {
+                    let r = hit.rect;
+                    let x0 = r[0].max(clip[0]);
+                    let x1 = (r[0] + r[2]).min(clip[0] + clip[2]);
+                    let y0 = r[1].max(clip[1]);
+                    let y1 = (r[1] + r[3]).min(clip[1] + clip[3]);
+                    hit.rect = [x0, y0, (x1 - x0).max(1.0), (y1 - y0).max(1.0)];
+                }
+            }
+        }
+        batch.clip_since(clip_start, list_x, list_y, list_x + list_w, list_y + list_h);
+        let sb_x = ix + iw - recess_pad - sb_w;
+        self.draw_title_scrollbar(batch, [sb_x, list_y, sb_w, list_h], scroll, max_scroll);
+        self.draw_title_pill_btn(
+            batch,
+            bx,
+            by,
+            [ix, dock_y, iw, dock_h],
+            "Back",
+            Some(ACCENT_SILVER),
+            true,
+            false,
+            HitAct::WorldModConfigBack,
         );
     }
 
@@ -5267,8 +5499,21 @@ impl Game<'_> {
                     })
                     .unwrap_or_default();
                 self.shulkds_title.world_mods_selected = selected;
+                self.shulkds_title.world_mods_config = None;
                 self.shulkds_title.mods_scroll = 0.0;
                 self.shulkds_title.world_mods_target = Some(WorldModsTarget::Create);
+                // Preview the installed world mods against a fresh staging folder so
+                // their config pages open on this screen; the world created next takes
+                // the staged settings over.
+                let game_dir = Self::game_dir();
+                let staging = game_dir.join("smod-data").join(".new-world");
+                let _ = std::fs::remove_dir_all(&staging);
+                let ids: std::collections::BTreeSet<String> =
+                    super::world_smods::installed(&game_dir)
+                        .into_iter()
+                        .map(|m| m.id)
+                        .collect();
+                super::smod_runtime::preview_world_mods(&game_dir, &staging, &ids);
             }
             HitAct::OpenEditWorldMods => {
                 let edit = self.title.as_ref().and_then(|t| match &t.mode {
@@ -5277,9 +5522,22 @@ impl Game<'_> {
                 });
                 if let Some((folder, name)) = edit {
                     self.shulkds_title.world_mods_selected = super::world_smods::recorded(&folder);
+                    self.shulkds_title.world_mods_config = None;
                     self.shulkds_title.mods_scroll = 0.0;
                     self.shulkds_title.world_mods_target =
-                        Some(WorldModsTarget::Edit { folder, name });
+                        Some(WorldModsTarget::Edit { folder: folder.clone(), name });
+                    let game_dir = Self::game_dir();
+                    let storage = std::env::current_dir()
+                        .unwrap_or_else(|_| game_dir.clone())
+                        .join("saves")
+                        .join(&folder)
+                        .join("smod-data");
+                    let ids: std::collections::BTreeSet<String> =
+                        super::world_smods::installed(&game_dir)
+                            .into_iter()
+                            .map(|m| m.id)
+                            .collect();
+                    super::smod_runtime::preview_world_mods(&game_dir, &storage, &ids);
                 }
             }
             HitAct::WorldModToggle(idx) => {
@@ -5288,10 +5546,54 @@ impl Game<'_> {
                     if !self.shulkds_title.world_mods_selected.remove(&m.id) {
                         self.shulkds_title.world_mods_selected.insert(m.id.clone());
                     }
+                    if !self.shulkds_title.world_mods_selected.contains(&m.id)
+                        && self.shulkds_title.world_mods_config.as_deref() == Some(m.id.as_str())
+                    {
+                        self.shulkds_title.world_mods_config = None;
+                    }
+                }
+            }
+            HitAct::WorldModConfig(idx) => {
+                let entries = super::world_smods::installed(&Self::game_dir());
+                if let Some(m) = entries.get(idx)
+                    && self.shulkds_title.world_mods_selected.contains(&m.id)
+                {
+                    self.shulkds_title.world_mods_config = Some(m.id.clone());
+                    self.shulkds_title.mods_scroll = 0.0;
+                }
+            }
+            HitAct::WorldModConfigBack => {
+                self.shulkds_title.world_mods_config = None;
+                self.shulkds_title.mods_scroll = 0.0;
+            }
+            HitAct::WorldModConfigWidget(wi) => {
+                let Some(id) = self.shulkds_title.world_mods_config.clone() else {
+                    return;
+                };
+                let pages = super::smod_runtime::smod_config_pages();
+                let action = pages.get(&id).and_then(|p| {
+                    use horizon_client_render::options_ui::SmodConfigWidget as W;
+                    p.widgets.get(wi as usize).and_then(|w| match w {
+                        W::Toggle { action, .. } => Some(action.clone()),
+                        W::Button { action, .. } => Some(action.clone()),
+                        W::Slider { action, .. } => Some(action.clone()),
+                        W::Label(_) => None,
+                    })
+                });
+                if let Some(action) = action {
+                    self.smod_emit_client_event(
+                        super::smod_runtime::OwnedSmodEvent::UiAction {
+                            mod_id: id,
+                            action,
+                            value: None,
+                        },
+                    );
+                    super::smod_runtime::flush_storage();
                 }
             }
             HitAct::WorldModDone => {
                 let selected = self.shulkds_title.world_mods_selected.clone();
+                self.shulkds_title.world_mods_config = None;
                 match self.shulkds_title.world_mods_target.take() {
                     Some(WorldModsTarget::Create) => {
                         if let Some(title) = self.title.as_mut()
@@ -5305,9 +5607,14 @@ impl Game<'_> {
                     }
                     None => {}
                 }
+                super::smod_runtime::flush_storage();
+                super::smod_runtime::end_world_mod_preview(&Self::game_dir());
             }
             HitAct::WorldModCancel => {
                 self.shulkds_title.world_mods_target = None;
+                self.shulkds_title.world_mods_config = None;
+                super::smod_runtime::flush_storage();
+                super::smod_runtime::end_world_mod_preview(&Self::game_dir());
             }
             HitAct::UpdateAction(idx) => {
                 self.shulkds_update_act(idx as usize);

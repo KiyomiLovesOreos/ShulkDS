@@ -213,6 +213,39 @@ pub enum SmodAction {
     SetAppleSkin(AppleSkinOptions),
     /// Detail Armor Bar Reconstructed: material-coloured armor bar with enchant overlays.
     SetDetailArmorBar(DetailArmorBarOptions),
+    /// Yung's Compendium: which of YUNG's structure modules the world smod turns on.
+    SetYungsCompendium(YungsCompendiumOptions),
+}
+
+/// Options for `shulk.render.set_yungs_compendium`: one switch per YUNG's module
+/// carried in the compendium (all default off here; the smod sends its own defaults,
+/// everything on but Better Caves).
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct YungsCompendiumOptions {
+    #[serde(default)]
+    pub nether_fortresses: bool,
+    #[serde(default)]
+    pub dungeons: bool,
+    #[serde(default)]
+    pub ocean_monuments: bool,
+    #[serde(default)]
+    pub mineshafts: bool,
+    #[serde(default)]
+    pub jungle_temples: bool,
+    #[serde(default)]
+    pub end_island: bool,
+    #[serde(default)]
+    pub strongholds: bool,
+    #[serde(default)]
+    pub witch_huts: bool,
+    #[serde(default)]
+    pub desert_temples: bool,
+    #[serde(default)]
+    pub bridges: bool,
+    #[serde(default)]
+    pub extras: bool,
+    #[serde(default)]
+    pub better_caves: bool,
 }
 
 /// Options for `shulk.render.set_carry_on`.

@@ -271,6 +271,7 @@ pub(in crate::game) fn load_for_world(
         crate::contrails::set_settings(Default::default());
         crate::game::appleskin::set_settings(Default::default());
         crate::game::detailarmorbar::set_settings(Default::default());
+        horizon_world::worldgen::structure::compendium::set_modules(0);
         let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
         rt.unload();
         publish_ui_snapshot(UiRegistry::default());
@@ -303,11 +304,21 @@ pub(in crate::game) fn load_for_world(
     drop(rt);
 
     publish_ui_snapshot(snap);
-    if !actions.is_empty() {
+    // Engine feature switches are applied now: the load event runs before the
+    // world's worldgen data is decoded, and Yung's Compendium's structure
+    // switches must be known by then (its registry is built once per world).
+    // Everything else waits for the server tick.
+    let mut rest = Vec::with_capacity(actions.len());
+    for action in actions {
+        if !apply_engine_setting(&action) {
+            rest.push(action);
+        }
+    }
+    if !rest.is_empty() {
         h.pending_server_actions
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .extend(actions);
+            .extend(rest);
     }
     log::info!(
         "ShulkDS smod runtime: ready for world {:?} ({} world smod(s), {} client smod(s) selected)",
@@ -358,6 +369,51 @@ pub(in crate::game) fn unload_world(game_dir: &Path) {
     } else {
         load_for_world(game_dir, None, &empty, &client);
     }
+}
+
+/// Load the installed world `.smod`s for the Create/Edit World Mods screen with
+/// `storage_dir` as their storage (the world's `smod-data`, or the new-world staging
+/// folder) so their config pages can be shown before the world opens. The engine
+/// switches the mods send are not applied here: the world's own load applies them.
+pub(in crate::game) fn preview_world_mods(
+    game_dir: &Path,
+    storage_dir: &Path,
+    ids: &BTreeSet<String>,
+) {
+    let h = host();
+    let client = h
+        .client_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let client_dir = game_dir.join("smod-data");
+    let _ = std::fs::create_dir_all(storage_dir);
+    let mut rt = h.runtime.lock().unwrap_or_else(PoisonError::into_inner);
+    let _actions = rt.load_scoped(
+        game_dir,
+        ids,
+        &client,
+        Some(storage_dir.to_path_buf()),
+        Some(client_dir),
+    );
+    for err in &rt.errors {
+        log::warn!("ShulkDS smod runtime: {err}");
+    }
+    let snap = rt.ui.clone();
+    drop(rt);
+    publish_ui_snapshot(snap);
+}
+
+/// Leave the Create/Edit World Mods screen: only the client `.smod`s stay loaded.
+pub(in crate::game) fn end_world_mod_preview(game_dir: &Path) {
+    let h = host();
+    let client = h
+        .client_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    let empty = BTreeSet::new();
+    load_for_world(game_dir, None, &empty, &client);
 }
 
 /// Hot-reload all active `.smod` scripts, Wasm modules, and declarative UI files in place.
@@ -493,6 +549,111 @@ fn smod_display_name(category: &str, id: &str) -> String {
     let fallback = path.replace('_', " ");
     let name = horizon_client::lang::get_or(&key, &fallback);
     if name == key { fallback } else { name }
+}
+
+/// The `.smod` actions that only switch an engine feature on or off: applied the
+/// moment the VM's load event returns them, since that runs before a world's
+/// worldgen data is decoded and Yung's Compendium's switches must be set before
+/// the structure registry is built. Whether `action` was one of them.
+fn apply_engine_setting(action: &SmodAction) -> bool {
+    match action {
+        SmodAction::SetElytraSlot { enabled } => {
+            crate::elytra_slot::set_settings(crate::elytra_slot::Settings {
+                enabled: *enabled,
+            });
+        }
+        SmodAction::SetCarryOn(options) => {
+            crate::carry_on::set_settings(crate::carry_on::Settings {
+                enabled: options.enabled,
+                blocks: options.blocks,
+                mobs: options.mobs,
+                slowdown: options.slowdown,
+            });
+        }
+        SmodAction::SetYungsCompendium(options) => {
+            use horizon_world::worldgen::structure::compendium as yc;
+            let switches = [
+                ("nether_fortresses", options.nether_fortresses),
+                ("dungeons", options.dungeons),
+                ("ocean_monuments", options.ocean_monuments),
+                ("mineshafts", options.mineshafts),
+                ("jungle_temples", options.jungle_temples),
+                ("end_island", options.end_island),
+                ("strongholds", options.strongholds),
+                ("witch_huts", options.witch_huts),
+                ("desert_temples", options.desert_temples),
+                ("bridges", options.bridges),
+                ("extras", options.extras),
+                ("better_caves", options.better_caves),
+            ];
+            yc::set_modules(yc::mask_from(&switches));
+            log::info!("Yungs Compendium: module mask {:#06x}", yc::modules());
+        }
+        SmodAction::SetFirstPersonBody(options) => {
+            crate::game::first_person_model::set_settings(
+                crate::game::first_person_model::Settings {
+                    enabled: options.enabled,
+                    back: options.back,
+                    riding: options.riding,
+                    lean_back: options.lean_back,
+                },
+            );
+        }
+        SmodAction::SetBarrelRoll(options) => {
+            crate::barrel_roll::set_settings(crate::barrel_roll::Settings {
+                enabled: options.enabled,
+                invert_y: options.invert_y,
+                turn_scale: options.turn_scale,
+                bank_strength: options.bank_strength,
+                max_bank: options.max_bank,
+            });
+        }
+        SmodAction::SetContrails(options) => {
+            crate::contrails::set_settings(crate::contrails::Settings {
+                enabled: options.enabled,
+                elytra: options.elytra,
+                paraglider: options.paraglider,
+                width: options.width,
+                lifetime: options.lifetime,
+                opacity: options.opacity,
+                glow: options.glow,
+                rainbow: options.rainbow,
+                color: options.color,
+            });
+        }
+        SmodAction::SetAppleSkin(options) => {
+            crate::game::appleskin::set_settings(crate::game::appleskin::Settings {
+                enabled: options.enabled,
+                saturation: options.saturation,
+                tooltip: options.tooltip,
+                held_food: options.held_food,
+                offhand: options.offhand,
+                exhaustion: options.exhaustion,
+                health: options.health,
+                animations: options.animations,
+                flash_alpha: options.flash_alpha,
+                color: options.color,
+            });
+        }
+        SmodAction::SetDetailArmorBar(options) => {
+            crate::game::detailarmorbar::set_settings(
+                crate::game::detailarmorbar::Settings {
+                    enabled: options.enabled,
+                    armor_types: options.armor_types,
+                    protection: options.protection,
+                    thorns: options.thorns,
+                    mending: options.mending,
+                    empty_bar: options.empty_bar,
+                    hide_without_armor: options.hide_without_armor,
+                    overflow: options.overflow,
+                    durability_alerts: options.durability_alerts,
+                    effect: options.effect,
+                },
+            );
+        }
+        _ => return false,
+    }
+    true
 }
 
 impl Game<'_> {
@@ -992,6 +1153,7 @@ impl Game<'_> {
                         | SmodAction::SetContrails(..)
                         | SmodAction::SetAppleSkin(..)
                         | SmodAction::SetDetailArmorBar(..)
+                        | SmodAction::SetYungsCompendium(..)
                 )
             })
             .collect();
@@ -1123,6 +1285,9 @@ impl Game<'_> {
 
     fn smod_apply_actions(&mut self, actions: Vec<SmodAction>) {
         for action in actions {
+            if apply_engine_setting(&action) {
+                continue;
+            }
             match action {
                 SmodAction::ChatMessage { text } => {
                     self.system_message(Text::from(text));
@@ -1185,81 +1350,6 @@ impl Game<'_> {
                     if self.renderer.is_some() {
                         self.all_sections_changed();
                     }
-                }
-                SmodAction::SetElytraSlot { enabled } => {
-                    crate::elytra_slot::set_settings(crate::elytra_slot::Settings {
-                        enabled,
-                    });
-                }
-                SmodAction::SetCarryOn(options) => {
-                    crate::carry_on::set_settings(crate::carry_on::Settings {
-                        enabled: options.enabled,
-                        blocks: options.blocks,
-                        mobs: options.mobs,
-                        slowdown: options.slowdown,
-                    });
-                }
-                SmodAction::SetFirstPersonBody(options) => {
-                    crate::game::first_person_model::set_settings(
-                        crate::game::first_person_model::Settings {
-                            enabled: options.enabled,
-                            back: options.back,
-                            riding: options.riding,
-                            lean_back: options.lean_back,
-                        },
-                    );
-                }
-                SmodAction::SetBarrelRoll(options) => {
-                    crate::barrel_roll::set_settings(crate::barrel_roll::Settings {
-                        enabled: options.enabled,
-                        invert_y: options.invert_y,
-                        turn_scale: options.turn_scale,
-                        bank_strength: options.bank_strength,
-                        max_bank: options.max_bank,
-                    });
-                }
-                SmodAction::SetContrails(options) => {
-                    crate::contrails::set_settings(crate::contrails::Settings {
-                        enabled: options.enabled,
-                        elytra: options.elytra,
-                        paraglider: options.paraglider,
-                        width: options.width,
-                        lifetime: options.lifetime,
-                        opacity: options.opacity,
-                        glow: options.glow,
-                        rainbow: options.rainbow,
-                        color: options.color,
-                    });
-                }
-                SmodAction::SetAppleSkin(options) => {
-                    crate::game::appleskin::set_settings(crate::game::appleskin::Settings {
-                        enabled: options.enabled,
-                        saturation: options.saturation,
-                        tooltip: options.tooltip,
-                        held_food: options.held_food,
-                        offhand: options.offhand,
-                        exhaustion: options.exhaustion,
-                        health: options.health,
-                        animations: options.animations,
-                        flash_alpha: options.flash_alpha,
-                        color: options.color,
-                    });
-                }
-                SmodAction::SetDetailArmorBar(options) => {
-                    crate::game::detailarmorbar::set_settings(
-                        crate::game::detailarmorbar::Settings {
-                            enabled: options.enabled,
-                            armor_types: options.armor_types,
-                            protection: options.protection,
-                            thorns: options.thorns,
-                            mending: options.mending,
-                            empty_bar: options.empty_bar,
-                            hide_without_armor: options.hide_without_armor,
-                            overflow: options.overflow,
-                            durability_alerts: options.durability_alerts,
-                            effect: options.effect,
-                        },
-                    );
                 }
                 SmodAction::PlaySound {
                     sound,
@@ -1370,6 +1460,8 @@ impl Game<'_> {
                             .push(SmodAction::CloseScreen);
                     }
                 }
+                // Engine feature switches were taken by `apply_engine_setting`.
+                _ => {}
             }
         }
     }
