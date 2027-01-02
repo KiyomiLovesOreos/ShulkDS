@@ -63,6 +63,8 @@ pub struct StartChecks {
     min_y: Option<i32>,
     max_y: Option<i32>,
     repurposed: Option<Repurposed>,
+    /// A structure that never starts (a mod feature off by default).
+    disabled: bool,
 }
 
 /// The column and biome queries the checks need.
@@ -127,6 +129,7 @@ impl StartChecks {
                 Some("stronghold_end") => Some(Repurposed::StrongholdEnd),
                 _ => None,
             },
+            disabled: v.get("disabled").and_then(Value::as_bool).unwrap_or(false),
         }
     }
 
@@ -140,6 +143,9 @@ impl StartChecks {
         y: i32,
         project_to: Option<HeightmapType>,
     ) -> bool {
+        if self.disabled {
+            return false;
+        }
         let (x0, z0) = (chunk.x * 16, chunk.z * 16);
         if let Some(radius) = self.biome_radius {
             let mut section_y = y;

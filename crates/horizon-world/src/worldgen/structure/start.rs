@@ -102,6 +102,12 @@ pub enum StructureKind {
     EndCity,
     /// `horizon:formations`: Formations' SimpleStructure.
     Formations(super::formations::Def),
+    /// `horizon:spider_dungeon`: Better Dungeons' SpiderDungeonStructure.
+    SpiderDungeon(HeightProvider),
+    /// `horizon:bettermineshaft`: YUNG's Better Mineshafts' structure. The
+    /// structure JSON's `config` object, decoded with the resources at
+    /// generation time.
+    BetterMineshaft(Value),
     /// A structure type a mod registered (`"type": "modid:tower"`): vanilla's
     /// `StructureType` as code, with the structure's own JSON config.
     Mod(ModType),
@@ -350,6 +356,7 @@ fn jigsaw_in_range(
     depth: Option<i64>,
     [horizontal, vertical]: [i64; 2],
     terrain_adjustment: TerrainAdjustment,
+    yung: bool,
 ) -> bool {
     let edge_needed = match terrain_adjustment {
         TerrainAdjustment::None => 0,
@@ -358,7 +365,8 @@ fn jigsaw_in_range(
         | TerrainAdjustment::BeardBox
         | TerrainAdjustment::Encapsulate => 12,
     };
-    matches!(depth, Some(0..=20))
+    let max_depth = if yung { 128 } else { 20 };
+    depth.is_some_and(|d| (0..=max_depth).contains(&d))
         && (1..=128).contains(&horizontal)
         && (1..=4064).contains(&vertical)
         && horizontal <= 128 - edge_needed
@@ -398,6 +406,11 @@ impl StructureRegistry {
     ) -> Result<Self, DecodeError> {
         let mut defs = Vec::new();
         for (name, json) in structures {
+            // Yung's Compendium: a module that is off leaves its own
+            // structures out; one that is on leaves vanilla's replaced one out.
+            if super::compendium::suppresses_structure(name) {
+                continue;
+            }
             let v: Value = serde_json::from_str(json)?;
             let draws = match v["type"].as_str() {
                 Some("yungsapi:yung_jigsaw") => super::jigsaw::Draws::Yung,
@@ -433,10 +446,14 @@ impl StructureRegistry {
                     // carrying others, so one that does places nothing here
                     // either rather than reaching past what the generator
                     // allows.
+                    // YUNG's API's jigsaw allows `size` up to 128 (its codec is
+                    // `intRange(0, 128)`), where vanilla's stops at 20.
+                    let yung = v["type"].as_str() == Some("yungsapi:yung_jigsaw");
                     if jigsaw_in_range(
                         depth,
                         max_distance,
                         terrain(v["terrain_adaptation"].as_str()),
+                        yung,
                     ) {
                         StructureKind::Jigsaw(def)
                     } else {
@@ -484,6 +501,12 @@ impl StructureRegistry {
                     Ok(def) => StructureKind::Formations(def),
                     Err(_) => StructureKind::Unsupported("horizon:formations".into()),
                 },
+                "horizon:spider_dungeon" => StructureKind::SpiderDungeon(
+                    HeightProvider::from_json(&v["start_height"].to_string())?,
+                ),
+                "horizon:bettermineshaft" => StructureKind::BetterMineshaft(
+                    v.get("config").cloned().unwrap_or(Value::Null),
+                ),
                 other => match mod_types.get(other) {
                     Some(ty) => StructureKind::Mod(ModType {
                         ty: ty.clone(),
@@ -512,6 +535,9 @@ impl StructureRegistry {
         let index = |name: &str| defs.iter().position(|d| d.name == name);
         let mut out = Vec::new();
         for (name, json) in sets {
+            if super::compendium::suppresses_set(name) {
+                continue;
+            }
             let v: Value = serde_json::from_str(json)?;
             let p = &v["placement"];
             // AbstractSpreadingStructurePlacement's codec: `frequency` is a
@@ -1886,6 +1912,32 @@ fn generate(
             }
             let piece = super::nether_fossil::piece(resources, &mut random, position)?;
             (position, legacy(vec![piece]))
+        }
+        StructureKind::SpiderDungeon(height) => {
+            let y = height.sample(&mut random, context.generation()).ok()?;
+            let (position, pieces) =
+                super::spider::generate(&mut random, [chunk.x, chunk.z], y);
+            (position, legacy(pieces))
+        }
+        StructureKind::BetterMineshaft(value) => {
+            let config = Arc::new(
+                super::bettermineshaft::MineshaftConfig::decode(value, resources).ok()?,
+            );
+            // BetterMineshaftStructure.findGenerationPoint draws a double
+            // before generatePieces, which then draws the entrance y from the
+            // context random.
+            random.next_double();
+            let span = super::bettermineshaft::MAX_Y - super::bettermineshaft::MIN_Y + 1;
+            let y = random.next_int_bound(span).ok()? + super::bettermineshaft::MIN_Y;
+            let (position, pieces) = super::bettermineshaft::generate(
+                seed,
+                &mut random,
+                [chunk.x, chunk.z],
+                y,
+                context.max_y() + 1,
+                config,
+            );
+            (position, legacy(pieces))
         }
         StructureKind::Formations(formations) => {
             let (position, pieces) = super::formations::generate(

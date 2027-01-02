@@ -1,6 +1,7 @@
 //! Seeded carver paths using pinned scalar providers and shared mask geometry.
 mod canyon;
 mod generation;
+pub mod better_caves;
 use super::{
     DecodeError, Object,
     anchor::WorldGenerationContext,

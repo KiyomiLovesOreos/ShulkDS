@@ -2053,6 +2053,29 @@ pub fn carry(
                 _ => true,
             });
     }
+    if id == "bettercaves" {
+        // The mod's Fabric entrypoint edits overworld biomes in code: remove
+        // vanilla caves and cave_extra_underground, add its two carvers.
+        let dir = inside.join("data/bettercaves/neoforge/biome_modifier");
+        let remove = serde_json::json!({
+            "type": "neoforge:remove_carvers",
+            "biomes": "#minecraft:is_overworld",
+            "carvers": ["minecraft:cave", "minecraft:cave_extra_underground"]
+        });
+        let add = serde_json::json!({
+            "type": "neoforge:add_carvers",
+            "biomes": "#minecraft:is_overworld",
+            "carvers": ["bettercaves:better_cave", "bettercaves:surface_cave"]
+        });
+        write(
+            &dir.join("remove_vanilla_carvers.json"),
+            &serde_json::to_vec_pretty(&remove).unwrap_or_default(),
+        )?;
+        write(
+            &dir.join("add_better_carvers.json"),
+            &serde_json::to_vec_pretty(&add).unwrap_or_default(),
+        )?;
+    }
     let q = |s: &str| toml::Value::String(s.to_owned()).to_string();
     if folder != *id {
         report.namespaces.retain(|n| *n != folder);

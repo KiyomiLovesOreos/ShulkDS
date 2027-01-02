@@ -3,11 +3,14 @@
 //! and `SwampHutPieces`, all registered as
 //! `StructurePieceType.ContextlessType`s.
 use super::{
+    bettermineshaft,
     fortress::FortressPiece,
     legacy::{LegacyPiece, PieceFrame},
     mineshaft::MineshaftPiece,
     simple::{BuriedTreasurePiece, SwampHutPiece},
+    spider::from_saved as spider_from_saved,
     start::{StructureDef, StructureKind},
+    StructureResources,
     stronghold::StrongholdPiece,
     temple::{DesertPyramidPiece, JungleTemplePiece},
 };
@@ -64,9 +67,39 @@ pub(crate) fn read_frame(tag: &Tag) -> Option<(PieceFrame, i32)> {
 /// `StructurePieceType`'s id for these four families, read as their tag
 /// constructors do. `None` for another id and for a piece that does not
 /// decode, which leaves its start to regeneration.
-pub(crate) fn read(id: &str, tag: &Tag, def: &StructureDef) -> Option<Box<dyn LegacyPiece>> {
+pub(crate) fn read(
+    id: &str,
+    tag: &Tag,
+    def: &StructureDef,
+    resources: &StructureResources,
+) -> Option<Box<dyn LegacyPiece>> {
     let (frame, depth) = read_frame(tag)?;
     match id {
+        "betterdungeons:spider_dungeon_big_tunnel_piece"
+        | "betterdungeons:spider_dungeon_small_tunnel_piece"
+        | "betterdungeons:spider_dungeon_nest_piece"
+        | "betterdungeons:spider_dungeon_egg_room_piece" => {
+            spider_from_saved(id, tag, frame, depth)
+                .map(|p| Box::new(p) as Box<dyn LegacyPiece>)
+        }
+        "bettermineshafts:bmsverticalentrance"
+        | "bettermineshafts:bmsbigtunnel"
+        | "bettermineshafts:bmssmalltunnel"
+        | "bettermineshafts:bmssmalltunnelstairs"
+        | "bettermineshafts:bmssmalltunnelturn"
+        | "bettermineshafts:bmslayeredintersection4"
+        | "bettermineshafts:bmslayeredintersection5"
+        | "bettermineshafts:bmssideroom"
+        | "bettermineshafts:bmssideroomdungeon"
+        | "bettermineshafts:bmszombievillagerroom"
+        | "bettermineshafts:bmsoredeposit" => {
+            let StructureKind::BetterMineshaft(value) = &def.kind else {
+                return None;
+            };
+            let config = Arc::new(bettermineshaft::MineshaftConfig::decode(value, resources).ok()?);
+            bettermineshaft::from_saved(id, tag, frame, depth, config)
+                .map(|p| Box::new(p) as Box<dyn LegacyPiece>)
+        }
         "msroom" | "mscorridor" | "mscrossing" | "msstairs" => {
             // The #mineshaft_blocking biome tag is not saved. Use the same
             // resolved tag as generation; every piece of a start shares it.

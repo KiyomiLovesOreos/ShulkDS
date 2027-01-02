@@ -71,7 +71,7 @@ pub struct Blocks {
     liquid_blocks: BTreeSet<BlockStateId>,
 }
 impl Blocks {
-    fn decode(bindings: &FeatureBlockBindings<'_>) -> Result<Self, DecodeError> {
+    pub(super) fn decode(bindings: &FeatureBlockBindings<'_>) -> Result<Self, DecodeError> {
         let block_set = |names: &[&str]| -> BTreeSet<BlockStateId> {
             names
                 .iter()
@@ -97,11 +97,15 @@ impl Blocks {
             liquid_blocks: block_set(&["minecraft:water", "minecraft:lava"]),
         })
     }
-    fn air(&self, state: BlockStateId) -> bool {
+    /// The world's default air (the game's air, not cave/void air).
+    pub(super) fn default_air(&self) -> BlockStateId {
+        self.air[2]
+    }
+    pub(super) fn air(&self, state: BlockStateId) -> bool {
         self.air.contains(&state)
     }
     /// `!getFluidState().isEmpty()`.
-    fn fluid(&self, state: BlockStateId) -> bool {
+    pub(super) fn fluid(&self, state: BlockStateId) -> bool {
         self.fluid_kind(state) != FluidKind::Empty
     }
     /// `getFluidState().getType()`: flowing and still fluids are two.
@@ -733,7 +737,11 @@ impl YungPillar {
             let state = kept(self.output.get(random, None));
             let mut at = [origin[0], origin[1] - 1, origin[2]];
             while at[1] > min && at[1] <= max {
-                let block = read(world, &self.blocks, at)?;
+                // No block data there (outside the generated region): stop,
+                // rather than take it for air and run the column to bedrock.
+                let Some(block) = world.section_block(at)? else {
+                    break;
+                };
                 if !(self.blocks.air(block) || self.blocks.fluid(block)) {
                     break;
                 }
@@ -838,7 +846,9 @@ impl StairPillar {
         let (min, max) = (world.min_y()?, world.max_y()?);
         at[1] -= 1;
         while at[1] > min && at[1] <= max {
-            let block = read(world, &self.blocks, at)?;
+            let Some(block) = world.section_block(at)? else {
+                break;
+            };
             if !(self.blocks.air(block) || self.blocks.fluid(block)) {
                 break;
             }
@@ -864,6 +874,9 @@ mod tests {
             unreachable!()
         }
         fn long(&mut self) -> i64 {
+            unreachable!()
+        }
+        fn next_boolean(&mut self) -> bool {
             unreachable!()
         }
     }

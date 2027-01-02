@@ -57,6 +57,8 @@ pub enum PlacementModifier {
     RandomChance(f32),
     Fixed(Vec<[i32; 3]>),
     RandomlySelected(Vec<Self>),
+    /// YUNG's Extras `rng_initializer`: reseeds the feature stream from the position.
+    YungRngInitializer,
     /// A type a mod registered.
     Mod(super::mod_placement_modifiers::ModPlacementDefinition),
 }
@@ -278,6 +280,7 @@ impl PlacementModifier {
                         .collect::<Result<_, _>>()?,
                 ))
             }
+            "yungsextras:rng_initializer" => Ok(Self::YungRngInitializer),
             id => match super::mod_placement_modifiers::ModPlacementDefinition::decode(id, json) {
                 Some(decoded) => decoded.map(Self::Mod),
                 None => Err(DecodeError::Field("placement modifier type")),
@@ -508,6 +511,14 @@ impl PlacementModifier {
                 }
                 let index = random.next_int_bound(placements.len() as i32)? as usize;
                 placements[index].modify_inner(context, random, position, emit, remaining)?;
+            }
+            Self::YungRngInitializer => {
+                let a = random.next_long() | 1;
+                let b = random.next_long() | 1;
+                let x = i64::from(x).wrapping_mul(a).wrapping_mul(341873128712).wrapping_add(12412146);
+                let z = i64::from(z).wrapping_mul(b).wrapping_mul(132897987541).wrapping_add(5813717);
+                random.set_seed(x.wrapping_mul(z) ^ 423487234);
+                emit(random, position).map_err(PlacementError::Output)?;
             }
             Self::Mod(modifier) => {
                 for p in modifier.positions(context, random, position)? {

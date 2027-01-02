@@ -88,6 +88,7 @@ pub enum FeatureDefinition {
     FallenTree(Box<super::tree::FallenTreeFeature>),
     NoOp,
     Template(Box<super::structure::features::TemplateFeature>),
+    YungExtras(Box<super::yung_extras::ExtrasFeature>),
     Fossil(Box<super::structure::features::FossilFeature>),
     /// A feature type a mod registered (`super::mod_features`).
     Mod(Box<super::mod_features::ModFeatureDefinition>),
@@ -815,6 +816,13 @@ impl FeatureDefinition {
                     )?),
                 })
             }
+            kind if kind.starts_with("yungsextras:") => {
+                super::yung_extras::ExtrasFeature::decode(
+                    json,
+                    blocks.ok_or(DecodeError::Field("extras feature bindings"))?,
+                )
+                .map(|f| Self::YungExtras(Box::new(f)))
+            }
             _ => match super::mod_features::ModFeatureDefinition::decode(&kind, json) {
                 Some(feature) => feature.map(|f| Self::Mod(Box::new(f))),
                 None => BasicFeature::from_json(json).map(Self::Basic),
@@ -870,6 +878,9 @@ impl FeatureDefinition {
             Self::NoOp => Ok(true),
             Self::Mod(feature) => feature.place(world, random, origin),
             Self::Template(feature) => feature
+                .place(world, random, origin)
+                .map_err(FeatureExecutionError::Query),
+            Self::YungExtras(feature) => feature
                 .place(world, random, origin)
                 .map_err(FeatureExecutionError::Query),
             Self::Fossil(feature) => feature

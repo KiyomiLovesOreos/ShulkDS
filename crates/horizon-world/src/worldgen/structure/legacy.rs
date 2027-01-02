@@ -72,6 +72,10 @@ pub trait PieceWorld {
     ) -> Result<()>;
     /// WorldGenLevel.getSeed.
     fn seed(&mut self) -> Result<i64>;
+    /// `BlockState.canOcclude()` of a state.
+    fn can_occlude(&mut self, _state: BlockStateId) -> Result<bool> {
+        Ok(false)
+    }
     /// Draws from WorldGenLevel.getRandom (the region random).
     fn level_boolean(&mut self) -> Result<bool>;
     fn level_float(&mut self) -> Result<f32>;
@@ -134,6 +138,9 @@ impl<W: FeatureWorld + PlacementContext> PieceWorld for W {
     }
     fn seed(&mut self) -> Result<i64> {
         self.world_seed()
+    }
+    fn can_occlude(&mut self, state: BlockStateId) -> Result<bool> {
+        PlacementContext::can_occlude(self, state)
     }
     fn level_boolean(&mut self) -> Result<bool> {
         self.next_world_boolean()

@@ -1219,7 +1219,18 @@ pub fn lay_out_children(
         let [h, v] = config.max_distance;
         let low_y = (cy - v).max(context.min_y() + config.padding[0]);
         let high_y = (cy + v + 1).min(context.max_y() + 1 - config.padding[1]);
-        let container = BoundingBox::new([cx - h, low_y, cz - h], [cx + h, high_y - 1, cz + h]);
+        // YUNG's JigsawManager builds its bounds around the centre of the start
+        // piece's bounding box (bbCenterX/Z), not the start position (vanilla
+        // JigsawPlacement centres them on the start position). With an anchor
+        // jigsaw off-centre in a large start template the two differ by tens of
+        // blocks, and children outside the shifted box fail the free-space test.
+        let [bcx, bcz] = if draws == Draws::Yung {
+            let b = pieces[0].bounding_box;
+            [(b.min[0] + b.max[0]) / 2, (b.min[2] + b.max[2]) / 2]
+        } else {
+            [cx, cz]
+        };
+        let container = BoundingBox::new([bcx - h, low_y, bcz - h], [bcx + h, high_y - 1, bcz + h]);
         // The start does not count toward `max_count` (spec-yungsapi §3).
         add_children_drawing(
             draws,

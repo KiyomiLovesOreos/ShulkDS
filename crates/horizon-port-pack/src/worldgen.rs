@@ -227,6 +227,10 @@ pub fn java_carvers<R: Read + std::io::Seek>(
 /// A carver's type when it is not vanilla's.
 fn java_type(carver: &Value) -> Option<&str> {
     let t = carver["type"].as_str()?;
+    // Better Caves' carver has an engine port (horizon-world's better_caves).
+    if t == "bettercaves:better_cave" {
+        return None;
+    }
     (!CARVER_TYPES.contains(&t.strip_prefix("minecraft:").unwrap_or(t))).then_some(t)
 }
 
@@ -297,6 +301,12 @@ pub fn upgrade(
 fn features(kind: &str, v: &mut Value, report: &mut Upgrade) -> bool {
     let mut r = crate::upgrade::Report::default();
     let new = match kind {
+        // Better Caves' carver keeps its own config shape (decoded by the engine).
+        "configured_carver" | "carver"
+            if v.get("type").and_then(Value::as_str) == Some("bettercaves:better_cave") =>
+        {
+            return false;
+        }
         // Every 1.21.1 configured feature and carver has `config`; one without is 26.3's.
         "configured_feature" if v.get("config").is_some() => {
             crate::upgrade::features::feature(v, &mut r)
@@ -401,7 +411,7 @@ fn upgrade_types(
     let lost = &mut report.rules_lost;
     // YUNG's and Lithostitched's types are converted apart from this code.
     if let Some(changed) =
-        yung::upgrade(kind, v, lost).or_else(|| lithostitched::upgrade(kind, v, lost))
+        yung::upgrade(kind, v, lost, set_tags).or_else(|| lithostitched::upgrade(kind, v, lost))
     {
         report.mapped += usize::from(changed);
         return changed;

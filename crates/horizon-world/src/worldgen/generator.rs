@@ -1757,6 +1757,57 @@ where
         }
         worker.surface_rule = shared.map(|rule| Box::new(rule) as Box<dyn Any + Send>);
         worker.timings.carvers += lap(&mut clock);
+        // YUNG's Better Caves carves after the terrain and surface are built,
+        // reading the pre-carve WG heightmaps; the mask pass skips its carver.
+        let better_caves = {
+            let biome = self.carver_biome(worker, pos).map_err(stage("better caves"))?;
+            self.data.biome_carvers[biome.0 as usize]
+                .iter()
+                .find_map(|carver| carver.better_caves().cloned())
+        };
+        if let Some(bc) = better_caves {
+            let (debug, _debug_top, override_surface) = bc.debug_settings();
+            let surfaces = if override_surface || debug {
+                [[1i32; 16]; 16]
+            } else {
+                chunk
+                    .prime_heightmaps(&[
+                        HeightmapType::WorldSurfaceWg,
+                        HeightmapType::OceanFloorWg,
+                    ])
+                    .map_err(stage("heightmaps"))?;
+                let mut surfaces = [[0i32; 16]; 16];
+                let ws = chunk
+                    .heightmap(HeightmapType::WorldSurfaceWg)
+                    .ok_or_else(|| stage("heightmaps")("missing world surface wg"))?;
+                let of = chunk
+                    .heightmap(HeightmapType::OceanFloorWg)
+                    .ok_or_else(|| stage("heightmaps")("missing ocean floor wg"))?;
+                for x in 0..16 {
+                    for z in 0..16 {
+                        let a = ws.first_available(x, z).unwrap_or(0);
+                        let b = of.first_available(x, z).unwrap_or(0);
+                        surfaces[x as usize][z as usize] = a.min(b);
+                    }
+                }
+                surfaces
+            };
+            let replaceable = bc.replaceable_names(&data.block_tags);
+            let (liquid_blocks, liquid_altitude) =
+                super::carver::better_caves::liquid_blocks(&self.root, pos, data.registry);
+            bc.carve_chunk(
+                &mut chunk,
+                pos,
+                self.seed,
+                &surfaces,
+                &liquid_blocks,
+                liquid_altitude,
+                &replaceable,
+                aquifer.as_mut(),
+                context,
+                data.registry,
+            );
+        }
         // Vanilla's terrain post-step (ChunkStatusTasks.buildTerrain) primes the
         // final heightmaps and copies WORLD_SURFACE/OCEAN_FLOOR onto their `*_WG`
         // counterparts, freezing the WG maps over the finished terrain for

@@ -22,6 +22,7 @@ pub const LEFT_OUT: &str = "carvers_left_out.json";
 pub enum WorldCarver {
     Cave(CaveCarver),
     Canyon(CanyonCarver),
+    BetterCaves(super::better_caves::BetterCavesCarver),
 }
 impl WorldCarver {
     pub fn from_json(json: &str) -> Result<Self, DecodeError> {
@@ -33,6 +34,9 @@ impl WorldCarver {
         {
             "minecraft:cave" => Ok(Self::Cave(CaveCarver::from_json(json)?)),
             "minecraft:canyon" => Ok(Self::Canyon(CanyonCarver::from_json(json)?)),
+            "bettercaves:better_cave" => Ok(Self::BetterCaves(
+                super::better_caves::BetterCavesCarver::from_json(json)?,
+            )),
             _ => Err(DecodeError::Field("world carver type")),
         }
     }
@@ -40,6 +44,14 @@ impl WorldCarver {
         match self {
             Self::Cave(c) => c.is_start_chunk(random),
             Self::Canyon(c) => c.is_start_chunk(random),
+            // Better Caves runs as its own post-terrain pass, not a mask pass.
+            Self::BetterCaves(_) => false,
+        }
+    }
+    pub fn better_caves(&self) -> Option<&super::better_caves::BetterCavesCarver> {
+        match self {
+            Self::BetterCaves(c) => Some(c),
+            _ => None,
         }
     }
     pub fn carve<O: CarverOutput>(
@@ -53,6 +65,7 @@ impl WorldCarver {
         match self {
             Self::Cave(c) => c.carve(context, random, target, origin, output),
             Self::Canyon(c) => c.carve(context, random, target, origin, output),
+            Self::BetterCaves(_) => Ok(false),
         }
     }
 }

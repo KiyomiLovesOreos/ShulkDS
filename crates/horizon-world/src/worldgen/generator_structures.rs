@@ -900,7 +900,7 @@ impl StructureState {
         {
             return Some(Piece::Legacy(legacy));
         }
-        if let Some(legacy) = super::structure::saved_legacy::read(vanilla, piece, def) {
+        if let Some(legacy) = super::structure::saved_legacy::read(vanilla, piece, def, resources) {
             return Some(Piece::Legacy(legacy));
         }
         let types = super::structure::mod_types::mod_structure_types();
@@ -1636,7 +1636,7 @@ pub(super) fn read_saved_start(
             let id = id.to_string_lossy();
             let id = id.strip_prefix("minecraft:").unwrap_or(&id);
             return super::structure::saved_templates::read(id, piece, resources, bindings)
-                .or_else(|| super::structure::saved_legacy::read(id, piece, def))
+                .or_else(|| super::structure::saved_legacy::read(id, piece, def, resources))
                 .map(Piece::Legacy);
         }
         // Pool pieces have no orientation and depth 0. Preserve other values by falling
@@ -2419,7 +2419,7 @@ mod tests {
         );
         let btp = piece("minecraft:btp", [80, 40, 5], vec![]);
         for (id, tag) in [("tedp", &tedp), ("tejp", &tejp), ("btp", &btp)] {
-            let piece = saved_legacy::read(id, tag, &def)
+            let piece = saved_legacy::read(id, tag, &def, &resources)
                 .unwrap_or_else(|| panic!("{id} binds its tag constructor"));
             let Tag::Compound(compound) = tag else {
                 unreachable!()

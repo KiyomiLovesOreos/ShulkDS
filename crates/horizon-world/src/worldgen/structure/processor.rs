@@ -26,15 +26,20 @@ use {
     horizon_core::nbt::{Compound, JavaString, Tag},
 };
 
+mod arch;
+mod frame;
 mod litho;
 mod pillars;
 mod sea_level;
+mod yung;
 
 /// The draws processors make from StructurePlaceSettings' random.
 pub trait ProcessorRandom {
     fn float(&mut self) -> f32;
     fn int(&mut self, bound: i32) -> i32;
     fn long(&mut self) -> i64;
+    /// `RandomSource.nextBoolean` (one `next(1)`), not a bounded draw.
+    fn next_boolean(&mut self) -> bool;
 }
 impl<R: RandomSource> ProcessorRandom for R {
     fn float(&mut self) -> f32 {
@@ -45,6 +50,9 @@ impl<R: RandomSource> ProcessorRandom for R {
     }
     fn long(&mut self) -> i64 {
         self.next_long()
+    }
+    fn next_boolean(&mut self) -> bool {
+        RandomSource::next_boolean(self)
     }
 }
 
@@ -346,6 +354,11 @@ pub enum Processor {
     YungPillar(Box<pillars::YungPillar>),
     /// `horizon:stair_pillar` (Better Fortresses' stair supports).
     StairPillar(Box<pillars::StairPillar>),
+    /// `horizon:yung_bridge_arch` (Better Fortresses' bridge arches).
+    YungBridgeArch(Box<arch::BridgeArch>),
+    /// `horizon:yung_item_frame` (YUNG's item frame items: Better Fortresses,
+    /// Desert and Jungle Temples, Strongholds).
+    YungItemFrame(Box<frame::YungItemFrame>),
     /// `horizon:flood_air` (Better Ocean Monuments'): air below sea level
     /// becomes water.
     FloodAir(Box<sea_level::FloodAir>),
@@ -360,9 +373,141 @@ pub enum Processor {
     /// `horizon:mineshaft_sky_view` (Repurposed Structures' mineshafts):
     /// nothing above the ocean floor but rails on solid ground.
     MineshaftSkyView,
+    /// `horizon:yung_brewing_stand` (Better Witch Huts' BrewingStandProcessor):
+    /// a brewing stand is stocked with one random brewing recipe.
+    YungBrewingStand,
+    /// `horizon:yung_state_replace` (Better Desert Temples' glass, wall and
+    /// pillar processors): a placeholder takes a picked state, with drawn
+    /// properties, and optionally writes a column or pillar below.
+    YungStateReplace(Box<yung::StateReplace>),
+    /// `horizon:yung_banner` (Better Desert Temples' banner processors): a
+    /// placeholder banner becomes a random banner or air.
+    YungBanner(Box<yung::Banner>),
+    /// `horizon:yung_campfire` (Better Desert Temples' LitCampfireProcessor):
+    /// a lit campfire is put out most of the time.
+    YungCampfire(Box<yung::Campfire>),
+    /// `horizon:yung_sponge` (Better Desert Temples' SpongeProcessor): a
+    /// sponge becomes a candle cluster or air.
+    YungSponge(Box<yung::Sponge>),
+    /// `horizon:yung_pot` (Better Desert Temples' PotProcessor): a decorated
+    /// pot gets four random sherds.
+    YungPot(Box<yung::Pot>),
+    /// `horizon:yung_dispenser` (Better Jungle Temples' dispenser
+    /// processors): arrows in an empty dispenser, or a fireball dispenser.
+    YungDispenser(Box<yung::Dispenser>),
+    /// `horizon:yung_blast_furnace` (Better Jungle Temples'
+    /// BlastFurnaceProcessor): a blast furnace becomes a dispenser, dropper
+    /// or observer keeping its facing.
+    YungBlastFurnace(Box<yung::BlastFurnace>),
+    /// `horizon:yung_cave_vine` (Better Jungle Temples'
+    /// CaveVineDecorationProcessor): green stained glass becomes cave
+    /// decoration.
+    YungCaveVine(Box<yung::CaveVine>),
+    /// `horizon:yung_armor_stand` (Better Desert Temples and Better
+    /// Strongholds' ArmorStandProcessors): armor stands get pooled gear.
+    YungArmorStand(Box<yung::ArmorStand>),
+    /// `horizon:yung_pharaoh` (Better Desert Temples' PharaohProcessor):
+    /// the pharaoh husk gets its original spawn position in NBT.
+    YungPharaoh(Box<yung::Pharaoh>),
+    /// `horizon:yung_redstone` (Better Strongholds' RedstoneProcessor):
+    /// redstone wire gets a sturdy block put below it when it has none.
+    YungRedstone(Box<yung::Redstone>),
+    /// `horizon:yung_leg` (Better Strongholds' LegProcessor): stained glass
+    /// becomes a stone-brick pillar with rafters below.
+    YungLeg(Box<yung::Leg>),
+    /// `horizon:yung_end_portal_frame` (Better Strongholds'
+    /// EndPortalFrameProcessor): a chance of an eye in each portal frame.
+    YungEndPortalFrame(Box<yung::EndPortalFrame>),
+    /// `horizon:yung_candle` (Better Dungeons' CandleProcessor): sea pickles
+    /// become candle clusters.
+    YungCandle(Box<yung::Candle>),
+    /// `horizon:yung_skull` (Better Dungeons' small nether dungeon head
+    /// processor): skulls mostly vanish.
+    YungSkull(Box<yung::Skull>),
+    /// `horizon:yung_ceiling` (Better Dungeons' SmallDungeonCeilingProcessor):
+    /// a ceiling marker keeps the world block, or becomes cobblestone when
+    /// the world holds a fluid.
+    YungCeiling(Box<yung::Ceiling>),
+    /// `horizon:yung_ceiling_prop` (Better Dungeons' ceiling prop processor):
+    /// hanging chains only where the ceiling is sturdy.
+    YungCeilingProp(Box<yung::CeilingProp>),
+    /// `horizon:yung_entrance_stairs` (Better Dungeons' small nether dungeon
+    /// entrance stairs): brick stairs become nether brick stairs in front.
+    YungEntranceStairs(Box<yung::EntranceStairs>),
+    /// `horizon:yung_zombie_leg` (Better Dungeons' zombie dungeon legs):
+    /// support pillars with world-aware marker handling.
+    YungZombieLeg(Box<yung::ZombieLeg>),
+    /// `horizon:yung_zombie_stairs` (Better Dungeons' zombie main staircase):
+    /// builds the surface staircase from the warped stairs marker.
+    YungZombieStairs(Box<yung::ZombieStairs>),
 }
 #[derive(Clone, Debug, Default)]
 pub struct ProcessorList(pub Vec<Processor>);
+
+/// `horizon:yung_brewing_stand`: Better Witch Huts' BrewingStandProcessor. A
+/// brewing stand gets one of five brewing recipes: its ingredient on slot 3,
+/// a potion of the recipe's effect on slot 1 and, half the time, a second one
+/// on slot 0 or 2. The draws are Java's: `nextInt(5)`, `nextInt(4) + 2` for
+/// the count, `nextFloat() < 0.5` then `nextBoolean()`.
+fn yung_brewing_stand(info: BlockInfo, settings: &mut PlaceSettings<'_>) -> BlockInfo {
+    let added = settings.with_random(info.pos, |r| yung_brewing_items(r));
+    brew_items(info, added)
+}
+
+/// The entries [`yung_brewing_stand`] adds to a brewing stand's `Items`.
+fn yung_brewing_items(r: &mut dyn ProcessorRandom) -> Vec<Tag> {
+    const RECIPES: [(&str, &str); 5] = [
+        ("minecraft:glistering_melon_slice", "minecraft:healing"),
+        ("minecraft:sugar", "minecraft:swiftness"),
+        ("minecraft:pufferfish", "minecraft:water_breathing"),
+        ("minecraft:golden_carrot", "minecraft:night_vision"),
+        ("minecraft:phantom_membrane", "minecraft:slow_falling"),
+    ];
+    let item = |slot: i8, id: &str, count: i32, potion: Option<&str>| -> Tag {
+        let mut tag: Compound = Compound::new();
+        tag.insert(JavaString::from("Slot"), Tag::Byte(slot));
+        tag.insert(JavaString::from("id"), Tag::String(id.into()));
+        tag.insert(JavaString::from("count"), Tag::Int(count));
+        if let Some(potion) = potion {
+            let mut contents: Compound = Compound::new();
+            contents.insert(JavaString::from("potion"), Tag::String(potion.into()));
+            let mut components: Compound = Compound::new();
+            components.insert(
+                JavaString::from("minecraft:potion_contents"),
+                Tag::Compound(contents),
+            );
+            tag.insert(JavaString::from("components"), Tag::Compound(components));
+        }
+        Tag::Compound(tag)
+    };
+    let (input, potion) = RECIPES[r.int(5) as usize];
+    let count = r.int(4) + 2;
+    let mut items = vec![item(3, input, count, None)];
+    items.push(item(1, "minecraft:potion", 1, Some(potion)));
+    if r.float() < 0.5 {
+        let slot = match r.next_boolean() {
+            true => 0,
+            false => 2,
+        };
+        items.push(item(slot, "minecraft:potion", 1, Some(potion)));
+    }
+    items
+}
+
+/// The brewing stand's `Items` list with the drawn entries added.
+fn brew_items(info: BlockInfo, added: Vec<Tag>) -> BlockInfo {
+    let mut nbt = info.nbt.unwrap_or_default();
+    let mut list = match nbt.get(&JavaString::from("Items")) {
+        Some(Tag::List(list)) => list.clone(),
+        _ => Vec::new(),
+    };
+    list.extend(added);
+    nbt.insert(JavaString::from("Items"), Tag::List(list));
+    BlockInfo {
+        nbt: Some(nbt),
+        ..info
+    }
+}
 
 /// The spawner fields `horizon:spawner_mobs` writes: its JSON key, the NBT
 /// key and the default (BaseSpawner's).
@@ -593,6 +738,9 @@ pub struct SpawnerMobs {
     fields: [i16; 7],
     /// `custom_spawn_rules`, in `SpawnData` and the potential alike.
     rules: Option<Compound>,
+    /// Whether `SpawnPotentials` lists the mob (Java's builder default is
+    /// empty; the mods that call `spawnPotentials` set it).
+    potentials: bool,
     replacement: BlockStateId,
 }
 impl SpawnerMobs {
@@ -632,6 +780,7 @@ impl SpawnerMobs {
             mobs,
             fields,
             rules,
+            potentials: value["potentials"].as_bool().unwrap_or(true),
             replacement: replacement(value.get("replacement"))?,
         })
     }
@@ -667,10 +816,11 @@ impl SpawnerMobs {
             .zip(self.fields)
             .map(|((_, key, _), v)| (JavaString::from(*key), Tag::Short(v)))
             .collect();
-        nbt.insert(
-            "SpawnPotentials".into(),
-            Tag::List(vec![Tag::Compound(potential)]),
-        );
+        let potentials = match self.potentials {
+            true => vec![Tag::Compound(potential)],
+            false => Vec::new(),
+        };
+        nbt.insert("SpawnPotentials".into(), Tag::List(potentials));
         nbt.insert("SpawnData".into(), Tag::Compound(data));
         nbt
     }
@@ -861,12 +1011,75 @@ impl Processor {
             "horizon:stair_pillar" => Self::StairPillar(Box::new(pillars::StairPillar::decode(
                 value, resources, bindings,
             )?)),
+            "horizon:yung_bridge_arch" => Self::YungBridgeArch(Box::new(arch::BridgeArch::decode(
+                bindings, state,
+            )?)),
+            "horizon:yung_item_frame" => Self::YungItemFrame(Box::new(frame::YungItemFrame::decode(
+                value,
+            )?)),
             "horizon:flood_air" => {
                 Self::FloodAir(Box::new(sea_level::FloodAir::decode(resources.registry)?))
             }
             "horizon:waterlog" => Self::Waterlog,
             "horizon:waterlog_in_world_water" => Self::WaterlogInWorldWater,
             "horizon:mineshaft_sky_view" => Self::MineshaftSkyView,
+            "horizon:yung_brewing_stand" => Self::YungBrewingStand,
+            "horizon:yung_state_replace" => Self::YungStateReplace(Box::new(
+                yung::StateReplace::decode(value, bindings, state)?,
+            )),
+            "horizon:yung_banner" => Self::YungBanner(Box::new(yung::Banner::decode(
+                value, resources, state,
+            )?)),
+            "horizon:yung_campfire" => {
+                Self::YungCampfire(Box::new(yung::Campfire::decode(resources)?))
+            }
+            "horizon:yung_sponge" => {
+                Self::YungSponge(Box::new(yung::Sponge::decode(resources)?))
+            }
+            "horizon:yung_pot" => Self::YungPot(Box::new(yung::Pot::decode(resources)?)),
+            "horizon:yung_dispenser" => Self::YungDispenser(Box::new(
+                yung::Dispenser::decode(value, resources)?,
+            )),
+            "horizon:yung_blast_furnace" => {
+                Self::YungBlastFurnace(Box::new(yung::BlastFurnace::decode(resources)?))
+            }
+            "horizon:yung_cave_vine" => {
+                Self::YungCaveVine(Box::new(yung::CaveVine::decode(resources)?))
+            }
+            "horizon:yung_armor_stand" => {
+                Self::YungArmorStand(Box::new(yung::ArmorStand::decode(value)?))
+            }
+            "horizon:yung_pharaoh" => Self::YungPharaoh(Box::new(yung::Pharaoh::decode())),
+            "horizon:yung_redstone" => Self::YungRedstone(Box::new(
+                yung::Redstone::decode(value, resources)?,
+            )),
+            "horizon:yung_leg" => Self::YungLeg(Box::new(yung::Leg::decode(
+                resources, bindings,
+            )?)),
+            "horizon:yung_end_portal_frame" => Self::YungEndPortalFrame(Box::new(
+                yung::EndPortalFrame::decode(value)?,
+            )),
+            "horizon:yung_candle" => {
+                Self::YungCandle(Box::new(yung::Candle::decode(resources)?))
+            }
+            "horizon:yung_skull" => Self::YungSkull(Box::new(yung::Skull::decode(
+                value, resources,
+            )?)),
+            "horizon:yung_ceiling" => {
+                Self::YungCeiling(Box::new(yung::Ceiling::decode(resources)?))
+            }
+            "horizon:yung_ceiling_prop" => {
+                Self::YungCeilingProp(Box::new(yung::CeilingProp::decode(resources)?))
+            }
+            "horizon:yung_entrance_stairs" => Self::YungEntranceStairs(Box::new(
+                yung::EntranceStairs::decode(resources)?,
+            )),
+            "horizon:yung_zombie_leg" => Self::YungZombieLeg(Box::new(
+                yung::ZombieLeg::decode(value, resources, bindings)?,
+            )),
+            "horizon:yung_zombie_stairs" => Self::YungZombieStairs(Box::new(
+                yung::ZombieStairs::decode(resources, bindings)?,
+            )),
             "horizon:keep_world_block" => {
                 Self::KeepWorldBlock(Box::new(sea_level::KeepWorldBlock::decode(value)?))
             }
@@ -945,6 +1158,9 @@ pub struct PlaceSettings<'a> {
     pub finalize_entities: bool,
     /// The blocks `horizon:count_cap` kept in this placement.
     counted: u32,
+    /// The banners `horizon:yung_banner` placed in this placement (Better
+    /// Dungeons' per-piece DungeonContext banner count).
+    yung_banners: u32,
 }
 impl<'a> PlaceSettings<'a> {
     pub fn new(rotation: Rotation) -> Self {
@@ -960,6 +1176,7 @@ impl<'a> PlaceSettings<'a> {
             ignore_entities: false,
             finalize_entities: false,
             counted: 0,
+            yung_banners: 0,
         }
     }
     pub fn with_processors(mut self, list: &'a ProcessorList) -> Self {
@@ -1246,6 +1463,9 @@ fn process_block<W: PlacementContext>(
         Processor::CloseOffAirSources(p) => return p.process(world, info, settings),
         Processor::YungPillar(p) => return p.process(world, resources, info, settings),
         Processor::StairPillar(p) => return p.process(world, resources, info, settings),
+        Processor::YungBridgeArch(p) => return p.process(world, resources, info, settings),
+        // Item frames are entity work: the block pass leaves the block alone.
+        Processor::YungItemFrame(_) => return Ok(Some(info)),
         Processor::FloodAir(p) => return p.process(world, info),
         Processor::Waterlog => {
             return sea_level::Waterlog::process(world, resources.registry, info, settings);
@@ -1263,6 +1483,36 @@ fn process_block<W: PlacementContext>(
         }
         Processor::MineshaftSkyView => {
             return sea_level::MineshaftSkyView::process(world, resources.registry, info);
+        }
+        Processor::YungBrewingStand => {
+            if name(info.state) != "minecraft:brewing_stand" {
+                return Ok(Some(info));
+            }
+            return Ok(Some(yung_brewing_stand(info, settings)));
+        }
+        Processor::YungStateReplace(p) => return p.process(world, resources, info, settings),
+        Processor::YungBanner(p) => return p.process(registry, info, settings),
+        Processor::YungCampfire(p) => return p.process(registry, info, settings),
+        Processor::YungSponge(p) => return p.process(registry, info, settings),
+        Processor::YungPot(p) => return p.process(registry, info, settings),
+        Processor::YungDispenser(p) => return p.process(registry, info, settings),
+        Processor::YungBlastFurnace(p) => return p.process(registry, info, settings),
+        Processor::YungCaveVine(p) => return p.process(registry, info, settings),
+        // Entity-only processors: the block pass leaves the block alone.
+        Processor::YungArmorStand(_) | Processor::YungPharaoh(_) => return Ok(Some(info)),
+        Processor::YungRedstone(p) => return p.process(world, registry, info),
+        Processor::YungLeg(p) => return p.process(world, resources, info, settings),
+        Processor::YungEndPortalFrame(p) => return p.process(registry, info, settings),
+        Processor::YungCandle(p) => return p.process(registry, info, settings),
+        Processor::YungSkull(p) => return p.process(registry, info, settings),
+        Processor::YungCeiling(p) => return p.process(world, resources, info, settings),
+        Processor::YungCeilingProp(p) => return p.process(world, resources, info, settings),
+        Processor::YungEntranceStairs(p) => {
+            return p.process(world, resources, info, settings);
+        }
+        Processor::YungZombieLeg(p) => return p.process(world, resources, info, settings),
+        Processor::YungZombieStairs(p) => {
+            return p.process(world, resources, info, settings);
         }
         Processor::Pick(pick) => match name(info.state) == pick.block {
             true => {
@@ -1396,6 +1646,7 @@ fn process_infos<W: PlacementContext>(
     settings: &mut PlaceSettings<'_>,
 ) -> Result<Vec<BlockInfo>, PlacementQueryError> {
     settings.counted = 0;
+    settings.yung_banners = 0;
     let whole = settings
         .processors
         .iter()
@@ -1623,7 +1874,7 @@ fn place_entities<W: PlacementContext>(
     world: &mut W,
     template: &StructureTemplate,
     position: [i32; 3],
-    settings: &PlaceSettings<'_>,
+    settings: &mut PlaceSettings<'_>,
 ) -> Result<(), PlacementQueryError> {
     for e in &template.entities {
         let block_pos = placed_block_pos(e, position, settings);
@@ -1633,9 +1884,39 @@ fn place_entities<W: PlacementContext>(
         {
             continue;
         }
-        world.add_entity(placed_entity(e.clone(), position, settings))?;
+        let mut nbt = placed_entity(e.clone(), position, settings);
+        let processors = settings.processors.clone();
+        let mut keep = true;
+        for processor in processors {
+            if !processor.process_entity(&mut nbt, block_pos, settings) {
+                keep = false;
+                break;
+            }
+        }
+        if keep {
+            world.add_entity(nbt)?;
+        }
     }
     Ok(())
+}
+
+impl Processor {
+    /// StructureProcessor.processEntity: the processors that change an
+    /// entity's data (item frames). Answers whether the entity is kept: a
+    /// processor answers false to drop it.
+    pub(super) fn process_entity(
+        &self,
+        nbt: &mut Compound,
+        block_pos: [i32; 3],
+        settings: &mut PlaceSettings<'_>,
+    ) -> bool {
+        match self {
+            Processor::YungItemFrame(p) => p.process(nbt, block_pos, settings),
+            Processor::YungArmorStand(p) => p.process_entity(nbt, block_pos, settings),
+            Processor::YungPharaoh(p) => p.process_entity(nbt, block_pos),
+            _ => true,
+        }
+    }
 }
 
 /// The block position of `e` in a template placed at `position`; Java's int addition wraps.
@@ -2095,6 +2376,9 @@ mod tests {
         fn long(&mut self) -> i64 {
             unreachable!()
         }
+        fn next_boolean(&mut self) -> bool {
+            unreachable!()
+        }
     }
 
     #[test]
@@ -2305,9 +2589,9 @@ mod tests {
             block_pos: [0, 0, 0],
             nbt,
         });
-        let placed_rotation = |settings: PlaceSettings<'_>| {
+        let placed_rotation = |mut settings: PlaceSettings<'_>| {
             let mut sink = EntitySink(Vec::new());
-            place_entities(&mut sink, &template, [0, 64, 0], &settings).unwrap();
+            place_entities(&mut sink, &template, [0, 64, 0], &mut settings).unwrap();
             let [entity] = &sink.0[..] else {
                 panic!("one entity placed, got {}", sink.0.len());
             };
@@ -2369,5 +2653,63 @@ mod tests {
                 "2d facing={facing} mirror={mirror:?} rot={rotation:?}"
             );
         }
+    }
+
+    #[test]
+    fn yung_brewing_stand_draws_one_recipe() {
+        // Scripted draws: recipe 0 (glistering melon -> healing), nextInt(4) 1 -> count 3,
+        // nextFloat 0.3 < 0.5 (bonus potion), nextBoolean true -> slot 0.
+        struct Scripted {
+            ints: std::vec::IntoIter<i32>,
+            floats: std::vec::IntoIter<f32>,
+            bools: std::vec::IntoIter<bool>,
+        }
+        impl ProcessorRandom for Scripted {
+            fn float(&mut self) -> f32 {
+                self.floats.next().unwrap()
+            }
+            fn int(&mut self, _: i32) -> i32 {
+                self.ints.next().unwrap()
+            }
+            fn long(&mut self) -> i64 {
+                unreachable!()
+            }
+            fn next_boolean(&mut self) -> bool {
+                self.bools.next().unwrap()
+            }
+        }
+        let mut r = Scripted {
+            ints: vec![0, 1].into_iter(),
+            floats: vec![0.3].into_iter(),
+            bools: vec![true].into_iter(),
+        };
+        let items = yung_brewing_items(&mut r);
+        assert_eq!(items.len(), 3);
+        let field = |t: &Tag, key: &str| -> Option<Tag> {
+            match t {
+                Tag::Compound(c) => c.get(&JavaString::from(key)).cloned(),
+                _ => None,
+            }
+        };
+        assert_eq!(field(&items[0], "Slot"), Some(Tag::Byte(3)));
+        assert_eq!(
+            field(&items[0], "id"),
+            Some(Tag::String("minecraft:glistering_melon_slice".into()))
+        );
+        assert_eq!(field(&items[0], "count"), Some(Tag::Int(3)));
+        assert_eq!(field(&items[1], "Slot"), Some(Tag::Byte(1)));
+        assert_eq!(field(&items[2], "Slot"), Some(Tag::Byte(0)));
+        assert_eq!(field(&items[2], "id"), Some(Tag::String("minecraft:potion".into())));
+        // A draw >= 0.5 leaves the bonus potion out and draws no boolean.
+        let mut r = Scripted {
+            ints: vec![3, 0].into_iter(),
+            floats: vec![0.5].into_iter(),
+            bools: vec![].into_iter(),
+        };
+        let items = yung_brewing_items(&mut r);
+        assert_eq!(items.len(), 2);
+        assert_eq!(field(&items[0], "id"), Some(Tag::String("minecraft:golden_carrot".into())));
+        assert_eq!(field(&items[0], "count"), Some(Tag::Int(2)));
+        assert_eq!(field(&items[1], "Slot"), Some(Tag::Byte(1)));
     }
 }

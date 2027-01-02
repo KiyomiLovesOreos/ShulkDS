@@ -44,6 +44,7 @@ pub mod feature_region;
 pub mod feature_sort;
 pub mod fluid_predicate;
 pub mod fungus;
+pub mod yung_extras;
 pub mod generator;
 mod generator_blocks;
 pub(crate) mod generator_decoration;

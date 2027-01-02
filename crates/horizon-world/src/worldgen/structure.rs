@@ -1,5 +1,7 @@
 //! Structure templates, processors and placement shared by template features
 //! and structure pieces.
+pub mod bettermineshaft;
+pub mod compendium;
 pub mod end_city;
 pub mod enhanced_terrain;
 pub mod features;
@@ -22,6 +24,7 @@ pub mod ruined_portal;
 pub(crate) mod saved_legacy;
 pub(crate) mod saved_templates;
 pub mod simple;
+pub mod spider;
 pub mod start;
 pub mod start_checks;
 pub mod stronghold;

@@ -192,7 +192,7 @@ fn carry_at(
         let replacement = lithostitched::processor(&kind, &p, data, carried).or_else(|| {
             match pillar_type(&kind) {
                 Some(to) => Some(vec![pillar(&p, to, data, carried, depth)]),
-                None => as_data(&kind, &p, data),
+                None => crate::yung::processor(&kind, &p).or_else(|| as_data(&kind, &p, data)),
             }
         });
         match replacement {
@@ -870,12 +870,15 @@ mod tests {
                 "horizon:bottom_pillar",
                 "horizon:close_off_fluid_sources",
                 "horizon:close_off_air_sources",
-                // YUNG's processors stay Java (dropped later) until the
-                // specification covers them.
-                "betterfortresses:pillar_processor",
-                "betterfortresses:stair_pillar_processor"
+                // Better Fortresses' own: YUNG's pillar as the game's, the
+                // stair pillar's mapping written in.
+                "horizon:yung_pillar",
+                "horizon:stair_pillar"
             ]
         );
+        assert_eq!(p[5]["keep_properties"], false);
+        assert_eq!(p[5]["target_block"]["Name"], "minecraft:orange_terracotta");
+        assert_eq!(p[6]["blocks"]["minecraft:purpur_stairs"], "minecraft:red_nether_bricks");
         // The named list is written in once; its own pillar loses its list.
         let inner = &p[0]["pillar_processor_list"]["processors"];
         assert_eq!(inner[0]["processor_type"], "horizon:pillar");
@@ -891,6 +894,7 @@ mod tests {
             json!([{"block": "minecraft:prismarine", "weight": 1}])
         );
         assert_eq!(carried["repurposed_structures:pillar_processor"], 2);
-        assert!(!carried.contains_key("betterfortresses:stair_pillar_processor"));
+        assert_eq!(carried["betterfortresses:pillar_processor"], 1);
+        assert_eq!(carried["betterfortresses:stair_pillar_processor"], 1);
     }
 }
