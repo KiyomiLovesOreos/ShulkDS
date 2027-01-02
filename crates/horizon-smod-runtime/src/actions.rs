@@ -201,6 +201,8 @@ pub enum SmodAction {
     SetElytraSlot {
         enabled: bool,
     },
+    /// Carry On: pick up block entities and mobs, carry them and set them back down intact.
+    SetCarryOn(CarryOnOptions),
     /// The built-in first-person body (First Person Model): the own model in first person.
     SetFirstPersonBody(FirstPersonBodyOptions),
     /// Do a Barrel Roll flight controls: banked turns and the rolling camera while gliding.
@@ -211,6 +213,24 @@ pub enum SmodAction {
     SetAppleSkin(AppleSkinOptions),
     /// Detail Armor Bar Reconstructed: material-coloured armor bar with enchant overlays.
     SetDetailArmorBar(DetailArmorBarOptions),
+}
+
+/// Options for `shulk.render.set_carry_on`.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct CarryOnOptions {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_true")]
+    pub blocks: bool,
+    #[serde(default = "default_true")]
+    pub mobs: bool,
+    /// Fraction of the walk speed taken off while carrying (0.0 none .. 0.95).
+    #[serde(default = "default_carry_slowdown")]
+    pub slowdown: f32,
+}
+
+fn default_carry_slowdown() -> f32 {
+    0.3
 }
 
 /// Options for `shulk.render.set_detail_armor_bar`.

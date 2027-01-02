@@ -176,6 +176,7 @@ pub mod portal_sections;
 pub mod barrel_roll;
 pub mod contrails;
 pub mod elytra_slot;
+pub mod carry_on;
 pub mod pose;
 pub mod postprocess_ready;
 pub mod pregen;

@@ -12,7 +12,8 @@
 //! stays reserved, so no mod may declare it (`Local::capture`), and the generic packet API
 //! still refuses it.
 use horizon_protocol::{
-    attachment_sync, exhaustion_sync, general_entity, head_rotation_sync, mod_particle_data,
+    attachment_sync, carry_on_sync, exhaustion_sync, general_entity, head_rotation_sync,
+    mod_particle_data,
     payload_negotiation::{Error, Flow, ManifestBuilder, Phase, RegistrationPhase},
     player_displacement,
 };
@@ -34,6 +35,14 @@ pub(super) const DECLARATIONS: &[Declaration] = &[
         id: attachment_sync::CHANNEL,
         flow: Flow::ToClient,
         version: attachment_sync::VERSION,
+    },
+    // Carry On: what the local player is carrying, for the window's first- and
+    // third-person view of it.
+    Declaration {
+        phase: Phase::Play,
+        id: carry_on_sync::CHANNEL,
+        flow: Flow::ToClient,
+        version: carry_on_sync::VERSION,
     },
     Declaration {
         phase: Phase::Play,

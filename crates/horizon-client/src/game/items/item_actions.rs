@@ -104,6 +104,19 @@ impl Game<'_> {
                 None => (None, None),
             },
         };
+        // Carry On: sneaking with empty hands picks the clicked mob up, before the mob's
+        // own interact (leashing, feeding, ...) sees the click.
+        if let Some(id) = named
+            && self.carry_can_pick()
+            && self.carry_on_pick_mob(id)
+        {
+            return Ok(true);
+        }
+        // Carry On: a carrying player's hands are full — an entity click neither uses the
+        // held item (buckets, leads, food) nor touches the mob.
+        if crate::carry_on::enabled() && self.carry_on.is_some() {
+            return Ok(true);
+        }
         // The mod hooks hear no natural fence knot (#13036): its click
         // keeps the knot's own path below.
         if let Some(id) = named

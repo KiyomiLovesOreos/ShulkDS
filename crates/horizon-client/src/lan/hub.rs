@@ -26,7 +26,7 @@ use horizon_core::random::LegacyRandom;
 use horizon_protocol::ids::play::clientbound as ids;
 use horizon_protocol::{
     entity_data::{Particle, ParticleData, Value, encode_optional_unsigned_int, serializer},
-    exhaustion_sync,
+    carry_on_sync, exhaustion_sync,
     packets::play::{self, Clientbound as C, Serverbound as S},
     text::{literal, translatable},
 };
@@ -5946,6 +5946,22 @@ impl Hub {
                         },
                     ));
                     g.sent_exhaustion = Some(exhaustion);
+                }
+            }
+            // Carry On: what the local player is carrying, so the window draws the block
+            // or the mob in the player's arms (first and third person).
+            if g.negotiated_carry_on_sync() {
+                let carried = g.carry_on.as_ref().map(|c| c.to_sync());
+                if let Ok(data) = carry_on_sync::encode(carried.as_ref())
+                    && g.sent_carry_on.as_deref() != Some(data.as_slice())
+                {
+                    g.send(&C::CustomPayload(
+                        horizon_protocol::packets::configuration::CustomPayload {
+                            channel: carry_on_sync::CHANNEL.into(),
+                            data: data.clone(),
+                        },
+                    ));
+                    g.sent_carry_on = Some(data);
                 }
             }
         });

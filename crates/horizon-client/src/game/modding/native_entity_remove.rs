@@ -139,7 +139,8 @@ impl Game<'_> {
             .then(|| EntityRef::new(entity.epoch(), id))
     }
     /// A mob leaves the level: its effects act first when it was killed.
-    fn remove_mob_now(&mut self, id: u32, killed: bool) {
+    /// `Carry On` takes one off with `killed = false`: no death, no loot.
+    pub(in crate::game) fn remove_mob_now(&mut self, id: u32, killed: bool) {
         if !self.mobs.iter().any(|m| m.id == id && !m.removed) {
             return;
         }

@@ -383,6 +383,12 @@ pub fn apply(guest: &mut Guest, level: &Level, prototypes: &crate::item_data::It
             .collect(),
         _ => Vec::new(),
     };
+    // Carry On: the block entity or mob in the player's arms.
+    guest.carry_on = level
+        .player_extra
+        .as_ref()
+        .and_then(|tag| tag.get(crate::carry_on::SAVE_KEY))
+        .and_then(crate::carry_on::Carried::from_nbt);
     let attachments = match attachment_compound(
         guest
             .saved
@@ -891,6 +897,15 @@ pub fn store(guest: &Guest, level: &mut Level, vehicle: Option<Tag>) {
                         .collect(),
                 ),
             );
+        }
+        // Carry On: what the player is carrying in their arms.
+        match &guest.carry_on {
+            Some(carried) => {
+                map.insert(crate::carry_on::SAVE_KEY.into(), carried.to_nbt());
+            }
+            None => {
+                map.remove(&crate::carry_on::SAVE_KEY.into());
+            }
         }
     }
     if let Tag::Compound(map) = extra

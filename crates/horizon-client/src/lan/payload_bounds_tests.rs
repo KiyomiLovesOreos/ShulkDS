@@ -32,6 +32,9 @@ fn every_registered_engine_codec_refuses_a_hostile_oversized_body() {
         ("horizon:exhaustion_sync", |body| {
             protocol::exhaustion_sync::decode(body).is_err()
         }),
+        ("horizon:carry_on_sync", |body| {
+            protocol::carry_on_sync::decode(body).is_err()
+        }),
         ("horizon:general_entity", |body| {
             protocol::general_entity::decode(body).is_err()
         }),

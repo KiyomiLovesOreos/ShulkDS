@@ -631,6 +631,11 @@ pub fn humanoid_arm_poses(m: &Mob, declared: [Option<ArmPose>; 2], swing: f32) -
         };
         return [main, off];
     }
+    // Carry On: the carry pose takes both arms while the player carries something —
+    // the hands are empty, so the pose cannot come from a held item's declaration.
+    if declared.contains(&Some(ArmPose::Carry)) {
+        return [ArmPose::Carry, ArmPose::Carry];
+    }
     let using_main = m.extra.using_item > 0 && !m.extra.using_off_hand;
     let using_off = m.extra.using_item > 0 && m.extra.using_off_hand;
     // AvatarRenderer.getArmPose: an arm holding a spear (at rest too).
@@ -896,6 +901,20 @@ fn pose_arm(p: &mut Poses, pose: ArmPose, right: bool, h: &Hum) {
                 p.yrot(arm, 0.0);
                 p.zrot(arm, 0.0);
             }
+        }
+        // Carry On's carry pose (HumanoidModelMixin): both arms straight out in front,
+        // no inward angle — only the small roll its `z` gives them.
+        ArmPose::Carry => {
+            // Straighter: arms nearly horizontal forward, hands only slightly apart.
+            const CARRY_PITCH: f32 = -1.3;
+            const CARRY_SPREAD: f32 = 0.10;
+            const CARRY_ROLL: f32 = 0.03;
+            p.xrot("right_arm", CARRY_PITCH);
+            p.yrot("right_arm", CARRY_SPREAD);
+            p.zrot("right_arm", -CARRY_ROLL);
+            p.xrot("left_arm", CARRY_PITCH);
+            p.yrot("left_arm", -CARRY_SPREAD);
+            p.zrot("left_arm", CARRY_ROLL);
         }
     }
 }

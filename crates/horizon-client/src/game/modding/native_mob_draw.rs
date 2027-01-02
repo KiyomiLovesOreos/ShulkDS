@@ -188,7 +188,8 @@ impl Game<'_> {
     /// Ask before the local player's span is classified as world-visible or shadow-only.
     pub(super) fn first_person_body(&self, partial: f32) -> Option<FirstPersonBody> {
         crate::game::first_person_model::set_shown(false);
-        let builtin = crate::game::first_person_model::enabled();
+        let builtin = crate::game::first_person_model::enabled()
+            || crate::game::first_person_model::forced();
         if self.own_body_in_view()
             || self.spectator()
             || (!mod_api::__private::listened(HookId::RenderFirstPersonBody) && !builtin)

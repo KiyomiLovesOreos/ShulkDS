@@ -26,6 +26,16 @@ impl Game<'_> {
             return self.use_target_then_item(hit);
         }
         self.use_failed = false;
+        // Carry On: picking a block entity up or setting it down happens before the
+        // clicked block's own use (a chest must not open while it is being grabbed).
+        if self.hand == Hand::Main && self.carry_on_use(block_hit) {
+            return Ok(true);
+        }
+        // Carry On: while carrying, every other click is refused — no block use, no item
+        // from the main hand or the off hand (mining and attacks stop in the click tick).
+        if self.carry_hand_blocked(block_hit) {
+            return Ok(true);
+        }
         // isSecondaryUseActive with something in either hand keeps blocks
         // from reacting.
         let sneaking = self.keys.held(Mapping::Sneak);

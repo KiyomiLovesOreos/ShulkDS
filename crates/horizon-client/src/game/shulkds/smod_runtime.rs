@@ -51,6 +51,8 @@ struct SmodHost {
     ui_gen: AtomicU64,
     active_world: Mutex<Option<String>>,
     active_smods: Mutex<BTreeSet<String>>,
+    /// The active world's `.smod`s as (id, name, version), for the Mods page rows.
+    active_world_rows: Mutex<Vec<(String, String, String)>>,
     client_smods: Mutex<BTreeSet<String>>,
     /// When the next client-smod tick runs and the tick number to give it.
     client_tick_next: Mutex<Option<Instant>>,
@@ -68,6 +70,7 @@ impl Default for SmodHost {
             ui_gen: AtomicU64::new(0),
             active_world: Mutex::new(None),
             active_smods: Mutex::new(BTreeSet::new()),
+            active_world_rows: Mutex::new(Vec::new()),
             client_smods: Mutex::new(BTreeSet::new()),
             client_tick_next: Mutex::new(None),
             client_tick: AtomicU64::new(0),
@@ -230,6 +233,20 @@ pub(in crate::game) fn load_for_world(
     *h.active_smods
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = smod_ids.clone();
+    // The world's `.smod`s as the Mods page names them (id, name, version), from the
+    // packages installed now. Empty whenever no world is open.
+    let rows: Vec<(String, String, String)> = if world_folder.is_some() {
+        crate::game::world_smods::installed(game_dir)
+            .into_iter()
+            .filter(|m| smod_ids.contains(&m.id))
+            .map(|m| (m.id, m.name, m.version))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    *h.active_world_rows
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner) = rows;
     *h.client_smods
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = client_smods.clone();
@@ -249,6 +266,7 @@ pub(in crate::game) fn load_for_world(
     if smod_ids.is_empty() && client_smods.is_empty() {
         crate::game::first_person_model::set_settings(Default::default());
         crate::elytra_slot::set_settings(Default::default());
+        crate::carry_on::set_settings(Default::default());
         crate::barrel_roll::set_settings(Default::default());
         crate::contrails::set_settings(Default::default());
         crate::game::appleskin::set_settings(Default::default());
@@ -263,6 +281,7 @@ pub(in crate::game) fn load_for_world(
     // own load event re-applies its saved settings.
     crate::game::first_person_model::set_settings(Default::default());
     crate::elytra_slot::set_settings(Default::default());
+    crate::carry_on::set_settings(Default::default());
     crate::barrel_roll::set_settings(Default::default());
     crate::contrails::set_settings(Default::default());
     crate::game::appleskin::set_settings(Default::default());
@@ -406,6 +425,10 @@ pub(in crate::game) fn unload() {
         .lock()
         .unwrap_or_else(PoisonError::into_inner) = None;
     h.active_smods
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+    h.active_world_rows
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clear();
@@ -836,6 +859,11 @@ impl Game<'_> {
     /// client `.smod` UI events and the ~20 Hz client `.smod` tick.
     pub(in crate::game) fn refresh_smod_configs(&mut self) {
         self.ui.options.smod_configs = smod_config_pages();
+        self.ui.options.smod_world = host()
+            .active_world_rows
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
     }
 
     pub(in crate::game) fn smod_tick_client(&mut self) {
@@ -958,6 +986,7 @@ impl Game<'_> {
                         | SmodAction::CloseScreen
                         | SmodAction::SetConnectedTextures { .. }
                         | SmodAction::SetElytraSlot { .. }
+                        | SmodAction::SetCarryOn(..)
                         | SmodAction::SetFirstPersonBody(..)
                         | SmodAction::SetBarrelRoll(..)
                         | SmodAction::SetContrails(..)
@@ -1160,6 +1189,14 @@ impl Game<'_> {
                 SmodAction::SetElytraSlot { enabled } => {
                     crate::elytra_slot::set_settings(crate::elytra_slot::Settings {
                         enabled,
+                    });
+                }
+                SmodAction::SetCarryOn(options) => {
+                    crate::carry_on::set_settings(crate::carry_on::Settings {
+                        enabled: options.enabled,
+                        blocks: options.blocks,
+                        mobs: options.mobs,
+                        slowdown: options.slowdown,
                     });
                 }
                 SmodAction::SetFirstPersonBody(options) => {

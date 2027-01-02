@@ -55,6 +55,10 @@ impl Game<'_> {
         self.with_interaction_swing_scope(|game| game.remote_use_inner(attempt));
     }
     fn remote_start_attack_inner(&mut self) -> bool {
+        // Carry On: no swing, no attack, no break while the arms are full.
+        if crate::carry_on::enabled() && self.carry_on.is_some() {
+            return false;
+        }
         if self.clicks.miss_time > 0 || self.hands_busy() {
             return false;
         }

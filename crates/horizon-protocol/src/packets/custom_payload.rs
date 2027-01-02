@@ -76,7 +76,8 @@ fn uses_registered_payload_codec(channel: &str, play: bool, clientbound: bool) -
             }
         }
         "horizon:lod" => play || clientbound,
-        crate::attachment_sync::CHANNEL
+        | crate::attachment_sync::CHANNEL
+        | crate::carry_on_sync::CHANNEL
         | crate::general_entity::CHANNEL
         | crate::anvil_cost::CHANNEL
         | crate::exhaustion_sync::CHANNEL
@@ -257,6 +258,7 @@ mod tests {
             ("horizon:quiet_commands", [false, true, true, false]),
             ("horizon:mod_list", [true, false, false, false]),
             ("horizon:attachment_sync", [false, false, false, true]),
+            ("horizon:carry_on_sync", [false, false, false, true]),
             ("horizon:exhaustion_sync", [false, false, false, true]),
             ("horizon:head_rotation_sync", [false, false, false, true]),
             ("horizon:general_entity", [false, false, false, true]),

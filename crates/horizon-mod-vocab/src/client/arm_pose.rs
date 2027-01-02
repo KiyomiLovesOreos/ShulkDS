@@ -39,6 +39,8 @@ pub enum ArmPose {
     Brush,
     /// Both arms raised above horizontal and spread: a held glider, a paraglider, etc.
     BothUp,
+    /// Carry On: both arms out in front, holding what the player carries between them.
+    Carry,
     /// A pose registered once through `ArmPosesRegistrar`.
     Custom(CustomArmPose),
 }

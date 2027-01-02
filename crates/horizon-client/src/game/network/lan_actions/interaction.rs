@@ -1481,6 +1481,11 @@ impl Game<'_> {
             self.record_refused_attack(gi, id);
             return Ok(false);
         }
+        // Carry On: a carrying player's hands are full — no attacking.
+        if attacker.carry_on.is_some() && crate::carry_on::enabled() {
+            self.record_refused_attack(gi, id);
+            return Ok(false);
+        }
         // Reject hidden targets and vanished attackers before range checks or hooks.
         if host.hub.guests.iter().any(|g| {
             g.entity_id == id

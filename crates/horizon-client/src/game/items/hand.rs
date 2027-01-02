@@ -596,6 +596,14 @@ impl Game<'_> {
             }
             let attack_clicks = self.attack_clicks.take_tick();
             let use_clicks = self.use_clicks.take_tick();
+            // Carry On: a carrying player's hands are full — no attacks or digging from this
+            // window (a remote world predicts here; the hub refuses them as well).
+            let carrying = crate::carry_on::enabled() && self.carry_on.is_some();
+            let (attack_clicks, down) = if carrying {
+                (0, false)
+            } else {
+                (attack_clicks, down)
+            };
             let mut world = GameHands {
                 game: self,
                 error: None,
@@ -664,6 +672,8 @@ impl Game<'_> {
             let state = self.world.block(pos[0], pos[1], pos[2]);
             self.tutorial_destroy(state, progress);
         }
+        // Carry On: the carried mob (if any) goes where the player's arms are this tick.
+        self.carry_on_preview_tick();
         Ok(())
     }
     /// Whether the player's tool harvests the block `state` at `pos`, once vanilla's rule

@@ -233,6 +233,16 @@ impl Game<'_> {
                 out,
             );
         }
+        // Carry On: the mob held in the player's arms, drawn as the mob it is in
+        // world space (the render-only copy is posed in `carry_on_preview_tick`).
+        // Carry On: the mob held in the player's arms, attached to this frame's arms.
+        self.pose_carried_mob_preview();
+        if let Some(preview) = self.carried_mob_preview.as_deref() {
+            let mut draw = self.mob_geometry(camera, alpha);
+            draw(&preview.mob, out);
+        }
+        // Carry On: the block held in the player's arms, as its own block model.
+        self.carried_block_geometry(camera, out);
         self.entity_draw = scratch;
     }
 

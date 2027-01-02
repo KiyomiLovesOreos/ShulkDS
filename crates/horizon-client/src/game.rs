@@ -1739,6 +1739,12 @@ struct Game<'a> {
     /// The elytra slot (Elytra Slot mod): a glider worn beside the chestplate. Saved as
     /// inventory slot 153; menu slot 565 here, the inventory menu's slot 46.
     elytra_slot: Option<ItemStack>,
+    /// What this player is carrying in their arms (Carry On mod): a picked-up block entity or
+    /// mob, saved under `player_extra["ShulkDS:carry_on"]`.
+    carry_on: Option<crate::carry_on::Carried>,
+    /// Carry On: the carried mob as the render-only entity drawn in the player's arms,
+    /// built from the carried NBT and posed each tick. Never saved.
+    carried_mob_preview: Option<Box<carry_on::CarriedMobPreview>>,
     /// The body and saddle slots (`EquipmentSlot.BODY`, `SADDLE`; Inventory
     /// slots 41 and 42, saved as 151 and 152). The hands and armor stay in
     /// the fields above. Nothing in the game reads these yet; they are kept
@@ -12978,6 +12984,8 @@ impl<'a> Game<'a> {
             armor: [None, None, None, None],
             offhand: None,
             elytra_slot: None,
+            carry_on: None,
+            carried_mob_preview: None,
             equipment: Default::default(),
             hotbar_pop: [0; 10],
             hand: Hand::Main,

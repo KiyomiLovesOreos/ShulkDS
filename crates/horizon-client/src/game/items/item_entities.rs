@@ -1188,6 +1188,12 @@ impl Game<'_> {
                 stacks.extend(self.armor.iter_mut().rev().filter_map(&mut drop));
                 stacks.extend(drop(&mut self.offhand));
                 stacks.extend(drop(&mut self.elytra_slot));
+                // Carry On: the thing in your arms drops where you died.
+                if let Some(carried) = self.carry_on.take()
+                    && let Some(stack) = self.carried_item_for(&carried)
+                {
+                    stacks.push(stack);
+                }
                 stacks.extend(self.equipment.iter_mut().filter_map(&mut drop));
             }
             let enchantments = &world_stations!(self).enchantments;

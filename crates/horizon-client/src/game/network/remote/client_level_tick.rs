@@ -99,6 +99,8 @@ impl Game<'_> {
         // GameRenderer.tick, before ClientLevel.tickEntities: Camera.tick eases the eye height and
         // field of view toward the player as its last tick left it (#16178).
         self.tick_fov();
+        // Carry On: the carried mob's render-only copy goes where the arms are this tick.
+        self.carry_on_preview_tick();
         self.tick_remote_player(running, hold)
     }
 }

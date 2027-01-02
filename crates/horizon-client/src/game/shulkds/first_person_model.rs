@@ -36,6 +36,9 @@ static RIDING: AtomicBool = AtomicBool::new(true);
 static LEAN_BACK: AtomicBool = AtomicBool::new(true);
 /// Whether the built-in body showed when the frame asked (`render_first_person_body`).
 static SHOWN: AtomicBool = AtomicBool::new(false);
+/// The body is forced on without a client mod asking (Carry On: its carry pose shows the
+/// arms in first person). Set each tick by the window that carries something.
+static FORCED: AtomicBool = AtomicBool::new(false);
 
 pub fn set_settings(settings: Settings) {
     let back = if settings.back.is_finite() {
@@ -62,13 +65,22 @@ pub fn enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
+/// Force the first-person body on (Carry On's carry pose shows its arms this way).
+pub fn set_forced(forced: bool) {
+    FORCED.store(forced, Ordering::Relaxed);
+}
+
+pub fn forced() -> bool {
+    FORCED.load(Ordering::Relaxed)
+}
+
 pub fn set_shown(shown: bool) {
     SHOWN.store(shown, Ordering::Relaxed);
 }
 
 /// Whether the vanilla first-person hand is left out: the model's own arms draw on the body.
 pub fn cancels_hand() -> bool {
-    SHOWN.load(Ordering::Relaxed) && ENABLED.load(Ordering::Relaxed)
+    SHOWN.load(Ordering::Relaxed) && (ENABLED.load(Ordering::Relaxed) || FORCED.load(Ordering::Relaxed))
 }
 
 /// Fills `body` for the own first-person model when the built-in feature asks for it.
@@ -78,9 +90,20 @@ pub fn apply(
     riding: bool,
     body: &mut mod_api::FirstPersonBody,
 ) -> bool {
-    let settings = current();
+    let mut settings = current();
+    // Forced (Carry On) without the first-person mod on: only the arms show, at the
+    // shoulders, out in front holding the carried thing.
+    let arms_only = !settings.enabled && forced();
     if !settings.enabled {
-        return false;
+        if !forced() {
+            return false;
+        }
+        settings = Settings {
+            enabled: true,
+            back: 0.0,
+            riding: true,
+            lean_back: false,
+        };
     }
     let pose = player.living.map(|l| l.pose);
     let upright = matches!(pose, Some(mod_api::Pose::Standing | mod_api::Pose::Crouching));
@@ -109,6 +132,29 @@ pub fn apply(
     body.hide_layer(mod_api::FirstPersonBodyLayer::Ears);
     body.hide_layer(mod_api::FirstPersonBodyLayer::Cosmetics);
     body.hide_layer(mod_api::FirstPersonBodyLayer::Helmet);
+    if arms_only {
+        // Only the arms: everything else on the body is left out (a first-person mod
+        // that is on itself gets the whole body, as it always does).
+        for part in [
+            mod_api::HumanoidPart::Hat,
+            mod_api::HumanoidPart::Body,
+            mod_api::HumanoidPart::Jacket,
+            mod_api::HumanoidPart::RightLeg,
+            mod_api::HumanoidPart::RightPants,
+            mod_api::HumanoidPart::LeftLeg,
+            mod_api::HumanoidPart::LeftPants,
+        ] {
+            body.hidden.hide(part);
+        }
+        for layer in [
+            mod_api::FirstPersonBodyLayer::HeldItems,
+            mod_api::FirstPersonBodyLayer::StuckItems,
+            mod_api::FirstPersonBodyLayer::Elytra,
+            mod_api::FirstPersonBodyLayer::CustomLayers,
+        ] {
+            body.hide_layer(layer);
+        }
+    }
     // The model's own arms and held items show; the vanilla first-person hand is cancelled.
     true
 }

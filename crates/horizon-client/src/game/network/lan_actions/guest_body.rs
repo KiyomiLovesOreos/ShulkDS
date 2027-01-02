@@ -521,6 +521,8 @@ impl Game<'_> {
             // Soul Speed's effects (LivingEntity.baseTick's location_changed
             // and tick effects); its particle goes to the players around.
             soul = game.tick_soul_speed(force_location_effects);
+            // Carry On: the slow while carrying (a movement speed modifier on the player).
+            game.carry_on_tick();
             game.handle_shoulder_entities();
             let Some(player) = game.player.as_mut() else {
                 return (Vec::new(), None);

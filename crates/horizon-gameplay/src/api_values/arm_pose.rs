@@ -35,7 +35,8 @@ poses!(
     Spyglass,
     Spear,
     Brush,
-    BothUp
+    BothUp,
+    Carry
 );
 
 #[cfg(test)]

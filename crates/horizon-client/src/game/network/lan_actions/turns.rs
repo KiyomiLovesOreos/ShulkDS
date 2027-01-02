@@ -412,6 +412,7 @@ impl Game<'_> {
             );
             std::mem::swap(&mut self.offhand, &mut g.offhand);
             std::mem::swap(&mut self.elytra_slot, &mut g.elytra_slot);
+            std::mem::swap(&mut self.carry_on, &mut g.carry_on);
             std::mem::swap(&mut self.equipment, &mut g.equipment);
             std::mem::swap(&mut self.carried, &mut g.carried);
         });
@@ -1172,6 +1173,7 @@ impl Game<'_> {
             );
             std::mem::swap(&mut self.offhand, &mut g.offhand);
             std::mem::swap(&mut self.elytra_slot, &mut g.elytra_slot);
+            std::mem::swap(&mut self.carry_on, &mut g.carry_on);
             std::mem::swap(&mut self.equipment, &mut g.equipment);
             std::mem::swap(&mut self.carried, &mut g.carried);
             // A teleport with a rotation (commands) turns the guest. `/rotate`

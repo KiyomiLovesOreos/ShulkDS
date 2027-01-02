@@ -933,6 +933,29 @@ impl OptionsUi {
                     }
                 }
             }
+            // Per-world `.smod`s loaded with the open world: no global toggle (they come
+            // and go with the world), but their settings pages open from the gear while
+            // the world is loaded.
+            if !self.smod_world.is_empty() {
+                rows.push(ShulkdsOptRow::header("World Mods"));
+            }
+            for (id, name, version) in &self.smod_world {
+                let gear_act = self.smod_configs.contains_key(id).then(|| {
+                    let idx = acts.len();
+                    acts.push(Act::Push(Page::SmodConfig(super::intern_smod_id(id))));
+                    idx
+                });
+                rows.push(ShulkdsOptRow {
+                    label: format!("{name} {version}"),
+                    tooltip: format!("{id}\n\nPer-world mod, loaded with this world."),
+                    active: false,
+                    preview_key: "",
+                    icon: Some("item/command_block_minecart"),
+                    badge: Some("World"),
+                    gear_act,
+                    kind: ShulkdsOptKind::Note,
+                });
+            }
             rows.push(ShulkdsOptRow::header("Manage"));
             let browse_idx = acts.len();
             acts.push(Act::Push(Page::ModBrowser));

@@ -2022,6 +2022,9 @@ pub struct OptionsUi {
     /// `.smod` config pages by mod id, refreshed by the game from the live `.smod` UI
     /// registry (`shulk.ui.set_config`).
     pub smod_configs: std::collections::BTreeMap<String, SmodConfigPage>,
+    /// The per-world `.smod`s loaded with the open world: (id, name, version). The Mods
+    /// page lists them with a settings gear while the world is loaded.
+    pub smod_world: Vec<(String, String, String)>,
     pub languages: Vec<LanguageInfo>,
     language_choice: Option<String>,
     language_search: ui::EditBox,
@@ -2166,6 +2169,7 @@ impl Default for OptionsUi {
             pad_glyphs: crate::pad_glyph::Glyphs::default(),
             pad_driving: false,
             smod_configs: std::collections::BTreeMap::new(),
+            smod_world: Vec::new(),
             languages: Vec::new(),
             language_choice: None,
             language_search: search,

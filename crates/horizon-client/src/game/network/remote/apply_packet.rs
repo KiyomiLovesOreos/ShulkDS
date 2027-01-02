@@ -58,6 +58,14 @@ impl Game<'_> {
                     Err(e) => log::debug!("Horizon: a bad exhaustion sync: {e}"),
                 }
             }
+            // Carry On: what the local player holds in their arms, for the window's
+            // first- and third-person view of it (vanilla carries nothing for it).
+            C::CustomPayload(p) if p.channel == horizon_protocol::carry_on_sync::CHANNEL => {
+                match horizon_protocol::carry_on_sync::decode(&p.data) {
+                    Ok(carried) => self.apply_carry_on_sync(carried),
+                    Err(e) => log::debug!("Horizon: a bad carry on sync: {e}"),
+                }
+            }
             // The exact head yaw of entities, where the vanilla rotation packets carry
             // a byte: applied as `RotateHead` applies its byte, but without the loss.
             C::CustomPayload(p) if p.channel == horizon_protocol::head_rotation_sync::CHANNEL => {

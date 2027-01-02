@@ -1960,11 +1960,16 @@ impl Game<'_> {
             m.extra.set_main_hand_stack(main);
             m.extra.set_slot_id(horizon_items::equipment::OFFHAND, off);
         }
-        let poses = self.held_arm_poses_with_stacks(
+        let mut poses = self.held_arm_poses_with_stacks(
             self.own_entity_id() as u32,
             self.player_model.as_ref().unwrap(),
             [self.selected, super::shield::OFFHAND_SLOT].map(|slot| self.stack_in(slot)),
         );
+        // Carry On: both arms out in front hold what the player carries between them.
+        if crate::carry_on::enabled() && self.carried_for_render().is_some() {
+            let carry = horizon_core::arm_pose::ArmPose::Carry;
+            poses = [Some(carry), Some(carry)];
+        }
         self.player_model.as_mut().unwrap().extra.held_arm_pose = poses;
     }
     /// Decide in the render layer, fire with a ClientHost, then stage the answer

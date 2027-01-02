@@ -262,6 +262,11 @@ impl Game<'_> {
                         return;
                     };
                     host.hub.ack(conn, a.sequence);
+                    // Carry On: a carrying player's hands are full — no digging, no breaking.
+                    if crate::carry_on::enabled() && host.hub.guests[gi].carry_on.is_some() {
+                        host.hub.send_block_correction(conn, &self.world, a.pos);
+                        return;
+                    }
                     let context = &host.hub.loop_context;
                     if !host
                         .hub

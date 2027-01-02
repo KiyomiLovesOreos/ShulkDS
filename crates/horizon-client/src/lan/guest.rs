@@ -655,6 +655,11 @@ pub struct Guest {
     pub offhand: Option<ItemStack>,
     /// The elytra slot (Elytra Slot mod): a glider worn beside the chestplate.
     pub elytra_slot: Option<ItemStack>,
+    /// What this guest is carrying in their arms (Carry On mod).
+    pub carry_on: Option<crate::carry_on::Carried>,
+    /// The carry sync payload this guest's client was last sent (`horizon:carry_on_sync`),
+    /// `None` until the first send; a change sends the new bytes.
+    pub sent_carry_on: Option<Vec<u8>>,
     /// `EquipmentSlot.BODY` and `SADDLE`, kept and saved like `Game::equipment`.
     pub equipment: horizon_items::equipment::Equipment,
     /// Converted tracking stacks, invalidated when their full source stack changes.
@@ -1277,6 +1282,8 @@ impl Guest {
             force_location_effects: false,
             offhand: None,
             elytra_slot: None,
+            carry_on: None,
+            sent_carry_on: None,
             equipment: Default::default(),
             equipment_cache: Default::default(),
             selected: 0,
@@ -1455,6 +1462,14 @@ impl Guest {
     /// never offers it, and a Horizon client offers it only when a loaded mod asked).
     pub fn negotiated_exhaustion_sync(&self) -> bool {
         crate::raw_payloads::negotiated(self.sender.payload_transport(), exhaustion_sync::CHANNEL)
+    }
+    /// Whether the guest's play epoch has carry sync negotiated (Horizon clients offer it;
+    /// a vanilla client never does).
+    pub fn negotiated_carry_on_sync(&self) -> bool {
+        crate::raw_payloads::negotiated(
+            self.sender.payload_transport(),
+            horizon_protocol::carry_on_sync::CHANNEL,
+        )
     }
     /// Clear the last-sent exhaustion so the next vitals pass sends it again.
     pub fn reset_sent_exhaustion(&mut self) {

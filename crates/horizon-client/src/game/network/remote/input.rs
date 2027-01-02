@@ -70,8 +70,15 @@ impl Game<'_> {
         // (`self.left` / `self.right`, which include agent and pad holds)
         // rather than raw `mouse_held()`, so rebound mouse buttons do not
         // trigger `attack_down` or `use_down`.
-        let (attack, use_item) = (self.left, self.right);
-        let [attack_clicks, use_clicks, _] = input.queued();
+        let (mut attack, use_item) = (self.left, self.right);
+        let [mut attack_clicks, use_clicks, _] = input.queued();
+        // Carry On: a carrying player's arms are full — the attack mapping (mining and
+        // attacking, clicked or held) is zeroed on the window: no click, no swing, no
+        // digging, no attack packet, nothing starts here.
+        if crate::carry_on::enabled() && self.carry_on.is_some() {
+            attack = false;
+            attack_clicks = 0;
+        }
         let adjusted =
             self.apply_remote_click_input(false, [attack_clicks, use_clicks], attack, use_item);
         if adjusted.attack_clicks != attack_clicks {

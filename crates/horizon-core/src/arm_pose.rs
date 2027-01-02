@@ -24,6 +24,8 @@ pub enum ArmPose {
     Brush,
     /// Both arms raised above horizontal and spread: a held glider, a paraglider, etc.
     BothUp,
+    /// Carry On: both arms out in front, holding what the player carries between them.
+    Carry,
     /// A client registration resolved before animation. Rotations are IEEE bits;
     /// non-finite components preserve the base model angle.
     #[serde(skip)]
